@@ -161,15 +161,18 @@ export function groundMaterial(set: PbrSet, o: GroundOptions): THREE.MeshStandar
         diffuseColor.rgb *= 1.0 + (macroN - 0.5) * 2.0 * uVar;
         float markA = 0.0;
         ${hasMarks ? "vec4 mk = texture2D(uMarks, vOwnUv); markA = mk.a; diffuseColor.rgb = mix(diffuseColor.rgb, mk.rgb, mk.a);" : ""}
-        float puddle = smoothstep(0.55, 0.75, wFbm(vWXZ * 0.12 + 5.0)) * uWet * uWetResp;
+        float puddle = smoothstep(0.47, 0.63, wFbm(vWXZ * 0.12 + 5.0)) * uWet * uWetResp;
         float wetAmt = clamp(uWet * uWetResp * 0.7 + puddle, 0.0, 1.0);
-        diffuseColor.rgb *= 1.0 - wetAmt * 0.45;`,
+        // Water darkens porous surfaces strongly (less diffuse scattering).
+        diffuseColor.rgb *= 1.0 - wetAmt * 0.7;`,
       )
       .replace(
         "#include <roughnessmap_fragment>",
         `#include <roughnessmap_fragment>
         roughnessFactor = mix(roughnessFactor, 0.6, markA);
-        roughnessFactor = mix(roughnessFactor, 0.05, wetAmt);`,
+        // A water film makes the surface glossy; standing puddles become mirrors.
+        roughnessFactor = mix(roughnessFactor, 0.2, clamp(uWet * uWetResp, 0.0, 1.0));
+        roughnessFactor = mix(roughnessFactor, 0.03, clamp(puddle * 1.4, 0.0, 1.0));`,
       )
       .replace(
         "#include <metalnessmap_fragment>",
@@ -185,6 +188,14 @@ export function groundMaterial(set: PbrSet, o: GroundOptions): THREE.MeshStandar
         "#include <normal_fragment_maps>",
         `#include <normal_fragment_maps>
         normal = normalize(mix(normal, nonPerturbedNormal, clamp(puddle * 1.5 + markA * 0.5, 0.0, 1.0)));`,
+      )
+      .replace(
+        "#include <lights_fragment_end>",
+        `#include <lights_fragment_end>
+        // The IBL sky is unoccluded, but streets sit between buildings: damp
+        // the wet film's sky reflection so it reads dark and glossy, and keep
+        // the puddles as bright mirrors.
+        reflectedLight.indirectSpecular *= mix(1.0, mix(0.35, 0.6, clamp(puddle * 1.4, 0.0, 1.0)), clamp(uWet * uWetResp, 0.0, 1.0));`,
       );
   };
   return tag(`ground-${hasMarks}`)(m) as THREE.MeshStandardMaterial;
@@ -345,6 +356,49 @@ export function facadeMaterial(style: FacadeStyle, wall: PbrSet, bay: number, fl
           vec2 lo = smoothstep(r.xz - aa, r.xz + aa, f);
           vec2 hi = 1.0 - smoothstep(r.yw - aa, r.yw + aa, f);
           return lo.x * lo.y * hi.x * hi.y;
+        }
+        // Interior mapping: ray-trace a box room behind each window (width = bay,
+        // height = floor, depth ~ bay) and shade its walls, floor, ceiling and a
+        // piece of furniture. Gives real parallax depth at the cost of a few ALU ops.
+        vec3 roomColor(vec2 f, vec2 cellId, float seed, float store, float lit, out float ceilLight) {
+          vec3 N = normalize(vWN);
+          vec3 T = normalize(cross(vec3(0.0, 1.0, 0.0), N));
+          vec3 V = normalize(vWP - cameraPosition);
+          float W = uCell.x;
+          float H = uCell.y;
+          float D = max(3.5, W) * (store > 0.5 ? 1.8 : 1.0);
+          vec3 p = vec3(f.x * W, f.y * H, 0.0);
+          vec3 d = vec3(dot(V, T), V.y, max(1e-3, -dot(V, N)));
+          float tx = d.x > 0.0 ? (W - p.x) / d.x : (d.x < 0.0 ? -p.x / d.x : 1e5);
+          float ty = d.y > 0.0 ? (H - p.y) / d.y : (d.y < 0.0 ? -p.y / d.y : 1e5);
+          float tz = D / d.z;
+          float t = min(tz, min(tx, ty));
+          vec3 h = p + d * t;
+          float rs = wHash(cellId * 7.31 + seed * 17.0);
+          vec3 wallC = mix(vec3(0.78, 0.74, 0.66), vec3(0.62, 0.68, 0.74), rs);
+          if (store > 0.5) wallC = mix(vec3(0.9, 0.88, 0.84), vec3(0.85, 0.75, 0.6), rs);
+          vec3 floorC = mix(vec3(0.38, 0.27, 0.18), vec3(0.5, 0.5, 0.52), step(0.5, wHash(cellId + 3.3)));
+          vec3 c;
+          ceilLight = 0.0;
+          if (t == tz) {
+            c = wallC * 0.85;
+            // Furniture / shelving silhouette against the back wall.
+            float fx0 = 0.15 + 0.3 * rs;
+            if (h.x > fx0 * W && h.x < (fx0 + 0.45) * W && h.y < (store > 0.5 ? 1.8 : 0.85)) c = mix(vec3(0.16, 0.14, 0.13), vec3(0.35, 0.3, 0.26), rs);
+            // Picture / screen.
+            if (h.y > 1.3 && h.y < 1.9 && abs(h.x - W * (0.75 - 0.4 * rs)) < 0.4) c = vec3(0.12, 0.13, 0.16);
+          } else if (t == tx) {
+            c = wallC * 0.68;
+          } else if (d.y < 0.0) {
+            c = floorC * (0.6 + 0.2 * step(0.5, fract(h.x * 1.5 + h.z * 0.25)));
+          } else {
+            c = vec3(0.88);
+            vec2 lp = vec2(h.x - W * 0.5, h.z - D * 0.45);
+            ceilLight = 1.0 - smoothstep(0.35, 0.45, max(abs(lp.x) / 1.2, abs(lp.y) / 0.6));
+          }
+          // Darker deeper inside the room.
+          c *= mix(1.0, 0.55, clamp(h.z / D, 0.0, 1.0));
+          return c;
         }`,
       )
       .replace(
@@ -370,9 +424,11 @@ export function facadeMaterial(style: FacadeStyle, wall: PbrSet, bay: number, fl
           mull = 1.0 - smoothstep(0.008, 0.008 + aa, mx);
           if (ground > 0.5) mull = max(mull, 1.0 - smoothstep(0.008, 0.008 + aa, abs(fract(f.x * 3.0) - 0.5) / 3.0));
         }
-        // Glass: dark interior (some blinds/curtains), tinted.
+        // Glass: tinted, reflective; the room behind it is added as emission below.
         float blinds = step(0.72, wSeed);
-        vec3 interior = mix(uGlass * (0.55 + 0.6 * wHash(cellId * 1.7 + 4.0)), vec3(0.55, 0.52, 0.46) * 0.5, blinds * 0.6);
+        float blindLevel = blinds * (0.25 + 0.6 * wHash(cellId * 2.9 + 1.0));
+        float blindM = step(1.0 - blindLevel, (f.y - wr.z) / max(0.01, wr.w - wr.z));
+        vec3 interior = uGlass;
         // Storefront band: dark sign fascia above the glass.
         float fascia = ground * step(wr.w + 0.02, f.y) * step(f.y, 0.93);
         vec3 wallCol = diffuseColor.rgb;
@@ -383,7 +439,11 @@ export function facadeMaterial(style: FacadeStyle, wall: PbrSet, bay: number, fl
         float grime = (1.0 - smoothstep(0.0, 3.0, vWP.y)) * 0.25 + wFbm(vWP.xz * 0.3 + vWP.y * 0.2) * 0.12;
         col *= 1.0 - grime * (1.0 - winM);
         diffuseColor.rgb = col;
-        float glassM = winM * (1.0 - mull);`,
+        float glassM = winM * (1.0 - mull);
+        float litRoom = step(1.0 - uLit * 0.75, wHash(cellId * 3.1 + bSeed * 13.0));
+        float ceilL = 0.0;
+        vec3 room = glassM > 0.0 ? roomColor(f, cellId, bSeed, ground, litRoom, ceilL) : vec3(0.0);
+        room = mix(room, vec3(0.82, 0.78, 0.7), blindM);`,
       )
       .replace(
         "#include <color_fragment>",
@@ -409,10 +469,16 @@ export function facadeMaterial(style: FacadeStyle, wall: PbrSet, bay: number, fl
       )
       .replace(
         "#include <emissivemap_fragment>",
-        `float lit = step(1.0 - uLit * 0.75, wHash(cellId * 3.1 + bSeed * 13.0)) * glassM * (1.0 - blinds * 0.5);
-        float storeLit = ground * winM * 0.9 + fascia * step(0.5, wSeed) * 0.6;
-        vec3 warm = mix(vec3(1.0, 0.72, 0.42), vec3(0.75, 0.85, 1.0), step(0.75, wHash(cellId + 9.0)));
-        totalEmissiveRadiance = warm * (lit * (0.25 + 0.75 * pow(wHash(cellId * 5.3), 2.0)) + storeLit * 0.8) * smoothstep(0.35, 0.85, uNight) * 1.1;`,
+        `float nightK = smoothstep(0.35, 0.85, uNight);
+        float lit = max(litRoom, ground * step(0.3, wSeed) * 0.55) * glassM;
+        vec3 warm = mix(vec3(1.0, 0.78, 0.55), vec3(0.85, 0.9, 1.0), step(0.75, wHash(cellId + 9.0)));
+        // What is seen through the glass: rooms in daylight (dim relative to outside),
+        // lit rooms with a ceiling fixture at night. Reflective glass shows less.
+        float through = 1.0 - uGlassMetal * 0.75;
+        vec3 dayRoom = room * 0.11 * (1.0 + ground * 0.25);
+        vec3 nightRoom = room * warm * lit * (0.55 + 0.6 * pow(wHash(cellId * 5.3), 2.0)) + warm * ceilL * lit * 2.5;
+        totalEmissiveRadiance = (dayRoom * (1.0 - nightK) + nightRoom * nightK) * glassM * through;
+        totalEmissiveRadiance += vec3(1.0, 0.85, 0.6) * fascia * step(0.5, wSeed) * 0.5 * nightK;`,
       )
       .replace(
         "#include <aomap_fragment>",

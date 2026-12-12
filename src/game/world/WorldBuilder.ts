@@ -108,6 +108,10 @@ export function buildWorld(
   const grassMat = track(groundMaterial(T.grass, { tile: 3, variation: 0.25, wetResponse: 0.3 }));
   const plazaMat = track(groundMaterial(T.plaza, { tile: 3, variation: 0.12 }));
   const roofMat = track(roofMaterial(T.roof, T.roof_tiles));
+  const trimLightMat = track(groundMaterial(T.facade_concrete, { tile: 2.5, variation: 0.1, tint: 0xe4e1da, wetResponse: 0.4 }));
+  const trimDarkMat = track(
+    new THREE.MeshStandardMaterial({ color: 0x3c4046, roughness: 0.45, metalness: 0.7, normalMap: T.metal_sheet.normalMap, normalScale: new THREE.Vector2(0.3, 0.3) }),
+  );
   const propMat = track(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }));
   const propMatDouble = track(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }));
   const lampHeadMat = track(new THREE.MeshStandardMaterial({ color: 0xf3f0e6, emissive: 0xffd9a0, emissiveIntensity: 0 }));
@@ -333,6 +337,39 @@ export function buildWorld(
       warehouse: new GeoBuilder(),
     };
     const base = CURB_HEIGHT;
+    // Architectural detail: light concrete trim (ledges, parapets, balconies,
+    // penthouses) and dark metal (curtain-wall fins, railings, rooftop plant).
+    const trimLight = new GeoBuilder();
+    const trimDark = new GeoBuilder();
+    const drives = new GeoBuilder();
+    const detailRng = createRng(4242);
+    const ring = (gb: GeoBuilder, minX: number, minZ: number, maxX: number, maxZ: number, y0: number, y1: number, t: number) => {
+      // Four thin walls along a footprint's edge (parapets, ledges).
+      gb.box(minX, y0, minZ, maxX, y1, minZ + t, { bottom: true });
+      gb.box(minX, y0, maxZ - t, maxX, y1, maxZ, { bottom: true });
+      gb.box(minX, y0, minZ + t, minX + t, y1, maxZ - t, { bottom: true });
+      gb.box(maxX - t, y0, minZ + t, maxX, y1, maxZ - t, { bottom: true });
+    };
+    const rooftop = (minX: number, minZ: number, maxX: number, maxZ: number, y: number, big: boolean) => {
+      const w = maxX - minX;
+      const d = maxZ - minZ;
+      if (big) {
+        // Stair/lift penthouse.
+        const pw = Math.min(8, w * 0.35);
+        const pd = Math.min(6, d * 0.3);
+        const px = minX + w * detailRng.range(0.25, 0.55);
+        const pz = minZ + d * detailRng.range(0.25, 0.55);
+        trimLight.box(px, y, pz, px + pw, y + 3.2, pz + pd);
+      }
+      // HVAC units and vents.
+      const n = Math.max(1, Math.round((w * d) / 220));
+      for (let i = 0; i < Math.min(n, 6); i++) {
+        const ux = minX + 1.5 + detailRng.next() * Math.max(0.1, w - 5);
+        const uz = minZ + 1.5 + detailRng.next() * Math.max(0.1, d - 4);
+        const uw = detailRng.range(1.4, 3);
+        trimDark.box(ux, y, uz, ux + uw, y + detailRng.range(0.9, 1.6), uz + uw * detailRng.range(0.6, 1));
+      }
+    };
     const addBuilding = (
       style: FacadeStyle,
       minX: number,
@@ -343,29 +380,97 @@ export function buildWorld(
       tint: THREE.Color,
       roofTint: THREE.Color,
       gable = false,
+      y0 = base,
+      floorsBelow = 0,
     ) => {
       const bay = BAY[style];
       const floor = style === "warehouse" ? height : FLOOR;
       // Snap the height to whole floors so the top row of windows is never cut.
       if (style !== "warehouse") height = Math.max(1, Math.round(height / floor)) * floor + 0.6;
       const gb = builders[style];
-      gb.box(minX, base, minZ, maxX, base + height, maxZ, { uScale: bay * 4, vScale: floor * 4, topScale: 10, topGroup: 1, color: tint });
-      if (gable)
-        gb.gableRoof(minX, minZ, maxX, maxZ, base + height, Math.min(maxX - minX, maxZ - minZ) * 0.35, roofTint, {
+      const vOffset = floorsBelow / 4;
+      const top = y0 + height;
+      gb.box(minX, y0, minZ, maxX, top, maxZ, { uScale: bay * 4, vScale: floor * 4, topScale: 10, topGroup: 1, color: tint, vOffset });
+      if (gable) {
+        gb.gableRoof(minX, minZ, maxX, maxZ, top, Math.min(maxX - minX, maxZ - minZ) * 0.35, roofTint, {
           color: tint,
           uScale: bay * 4,
           vScale: floor * 4,
-          y0: base,
+          y0,
         });
-      else if (style === "glass" && height > 40) {
-        // Crown: smaller box on top for a more interesting skyline.
-        const ix = (maxX - minX) * 0.2;
-        const iz = (maxZ - minZ) * 0.2;
-        gb.box(minX + ix, base + height, minZ + iz, maxX - ix, base + height + 2 * floor, maxZ - iz, {
-          uScale: bay * 4, vScale: floor * 4, topScale: 10, topGroup: 1, color: tint, vOffset: height / (floor * 4),
-        });
+        // Chimney.
+        if (detailRng.chance(0.6)) {
+          const cx = detailRng.chance(0.5) ? minX + 1.2 : maxX - 2.0;
+          const cz = (minZ + maxZ) / 2 + detailRng.range(-1.5, 1.5);
+          trimLight.box(cx, top, cz, cx + 0.8, top + Math.min(maxX - minX, maxZ - minZ) * 0.35 + 0.9, cz + 0.8);
+        }
+      } else if (style !== "warehouse") {
+        // Parapet with coping.
+        ring(trimLight, minX - 0.08, minZ - 0.08, maxX + 0.08, maxZ + 0.08, top, top + 0.9, 0.3);
+        rooftop(minX + 0.5, minZ + 0.5, maxX - 0.5, maxZ - 0.5, top, height > 14);
+      } else {
+        rooftop(minX + 2, minZ + 2, maxX - 2, maxZ - 2, top, false);
       }
-      cuboid(minX, 0, minZ, maxX, base + height, maxZ, 0.6);
+      const floors = Math.round((height - 0.6) / floor);
+      if (style === "office" || style === "residential") {
+        // Slab edges between floors (and a deeper one over the shopfronts).
+        for (let f = 1; f < floors; f++) {
+          const y = y0 + f * floor - 0.12;
+          const o = f === 1 && floorsBelow === 0 ? 0.45 : 0.1;
+          trimLight.box(minX - o, y, minZ - o, maxX + o, y + (f === 1 ? 0.35 : 0.22), maxZ + o, { bottom: true });
+        }
+      }
+      if (style === "glass") {
+        // Curtain-wall mullion fins on every bay line.
+        const fin = (x: number, z: number, nx: number, nz: number) => {
+          const hx = nz !== 0 ? 0.06 : 0.28;
+          const hz = nx !== 0 ? 0.06 : 0.28;
+          trimDark.box(x - hx + nx * 0.22, y0 + (floorsBelow === 0 ? floor : 0), z - hz + nz * 0.22, x + hx + nx * 0.22, top, z + hz + nz * 0.22, { bottom: true });
+        };
+        for (let x = minX + bay; x < maxX - 0.5; x += bay) {
+          fin(x, minZ, 0, -1);
+          fin(x, maxZ, 0, 1);
+        }
+        for (let z = minZ + bay; z < maxZ - 0.5; z += bay) {
+          fin(minX, z, -1, 0);
+          fin(maxX, z, 1, 0);
+        }
+      }
+      if (style === "residential" && floors > 2) {
+        // Balconies: concrete slab + metal railing, in vertical stacks on the street faces.
+        const stacks = detailRng.chance(0.7) ? 2 : 0;
+        for (let k = 0; k < stacks; k++) {
+          const alongX = detailRng.chance(0.5);
+          const span = alongX ? maxX - minX : maxZ - minZ;
+          const cells = Math.floor(span / bay);
+          if (cells < 3) continue;
+          const c0 = 1 + Math.floor(detailRng.next() * (cells - 2));
+          const a0 = (alongX ? minX : minZ) + c0 * bay + 0.2;
+          const a1 = a0 + bay - 0.4;
+          const side = detailRng.chance(0.5) ? -1 : 1;
+          for (let f = 1; f < floors; f++) {
+            const y = y0 + f * floor;
+            const dep = 1.3;
+            if (alongX) {
+              const zf = side < 0 ? minZ : maxZ;
+              const z0 = side < 0 ? zf - dep : zf;
+              const z1 = side < 0 ? zf : zf + dep;
+              trimLight.box(a0, y - 0.18, z0, a1, y, z1, { bottom: true });
+              const zr = side < 0 ? z0 : z1 - 0.05;
+              trimDark.box(a0, y, zr, a1, y + 1.0, zr + 0.05);
+            } else {
+              const xf = side < 0 ? minX : maxX;
+              const x0 = side < 0 ? xf - dep : xf;
+              const x1 = side < 0 ? xf : xf + dep;
+              trimLight.box(x0, y - 0.18, a0, x1, y, a1, { bottom: true });
+              const xr = side < 0 ? x0 : x1 - 0.05;
+              trimDark.box(xr, y, a0, xr + 0.05, y + 1.0, a1);
+            }
+          }
+        }
+      }
+      cuboid(minX, 0, minZ, maxX, top, maxZ, 0.6);
+      return top;
     };
 
     for (const b of blocks) {
@@ -401,7 +506,13 @@ export function buildWorld(
               h = r.range(10, 28);
             }
             const tint = pickTint(r, style);
-            addBuilding(style, x0, z0, x1, z1, h, tint, new THREE.Color(0.55, 0.56, 0.58));
+            if (b.region === "downtown" && h > 34 && x1 - x0 > 22 && z1 - z0 > 22) {
+              // Podium with shops, tower set back on top.
+              const podTop = addBuilding("office", x0, z0, x1, z1, 2 * FLOOR, pickTint(r, "office"), new THREE.Color(0.55, 0.56, 0.58));
+              const ix = (x1 - x0) * r.range(0.12, 0.22);
+              const iz = (z1 - z0) * r.range(0.12, 0.22);
+              addBuilding(style, x0 + ix, z0 + iz, x1 - ix, z1 - iz, h - 2 * FLOOR, tint, new THREE.Color(0.55, 0.56, 0.58), false, podTop, 2);
+            } else addBuilding(style, x0, z0, x1, z1, h, tint, new THREE.Color(0.55, 0.56, 0.58));
           }
         }
       } else if (b.region === "industrial") {
@@ -416,7 +527,32 @@ export function buildWorld(
         const lot = 22;
         const houseTint = () => pickTint(r, "residential");
         const roofColors = [new THREE.Color(0.62, 0.3, 0.24), new THREE.Color(0.35, 0.37, 0.42), new THREE.Color(0.5, 0.36, 0.28), new THREE.Color(0.28, 0.42, 0.5)];
-        const placeRow = (along: "x" | "z", fixedMin: number, fixedMax: number, from: number, to: number) => {
+        // Front door, porch canopy and a driveway to the street for each house.
+        const houseExtras = (minX: number, minZ: number, maxX: number, maxZ: number, along: "x" | "z", front: number, edge: number) => {
+          const y = base;
+          if (along === "x") {
+            const zf = front < 0 ? minZ : maxZ;
+            const dx = minX + (maxX - minX) * r.range(0.3, 0.45);
+            trimDark.box(dx, y, zf - 0.06, dx + 1.0, y + 2.1, zf + 0.06);
+            const c0 = front < 0 ? zf - 1.4 : zf;
+            trimLight.box(dx - 0.6, y + 2.5, c0, dx + 1.6, y + 2.68, c0 + 1.4, { bottom: true });
+            const gx = front < 0 ? maxX - 3.6 : minX + 0.6;
+            const z0 = Math.min(zf, edge);
+            const z1 = Math.max(zf, edge);
+            drives.box(gx, 0, z0, gx + 3, base + 0.02, z1, { sides: false });
+          } else {
+            const xf = front < 0 ? minX : maxX;
+            const dz = minZ + (maxZ - minZ) * r.range(0.3, 0.45);
+            trimDark.box(xf - 0.06, y, dz, xf + 0.06, y + 2.1, dz + 1.0);
+            const c0 = front < 0 ? xf - 1.4 : xf;
+            trimLight.box(c0, y + 2.5, dz - 0.6, c0 + 1.4, y + 2.68, dz + 1.6, { bottom: true });
+            const gz = front < 0 ? maxZ - 3.6 : minZ + 0.6;
+            const x0 = Math.min(xf, edge);
+            const x1 = Math.max(xf, edge);
+            drives.box(x0, 0, gz, x1, base + 0.02, gz + 3, { sides: false });
+          }
+        };
+        const placeRow = (along: "x" | "z", fixedMin: number, fixedMax: number, from: number, to: number, front: number, edge: number) => {
           for (let p = from; p + lot <= to; p += lot) {
             if (r.chance(0.12)) continue;
             const w = r.range(11, 15);
@@ -426,19 +562,24 @@ export function buildWorld(
             if (along === "x") {
               const zc = (fixedMin + fixedMax) / 2;
               addBuilding("house", p + o, zc - d / 2, p + o + w, zc + d / 2, h, houseTint(), r.pick(roofColors), true);
+              houseExtras(p + o, zc - d / 2, p + o + w, zc + d / 2, "x", front, edge);
             } else {
               const xc = (fixedMin + fixedMax) / 2;
               addBuilding("house", xc - d / 2, p + o, xc + d / 2, p + o + w, h, houseTint(), r.pick(roofColors), true);
+              houseExtras(xc - d / 2, p + o, xc + d / 2, p + o + w, "z", front, edge);
             }
           }
         };
-        placeRow("x", inner.minZ + 2, inner.minZ + 20, inner.minX + 2, inner.maxX - 2);
-        placeRow("x", inner.maxZ - 20, inner.maxZ - 2, inner.minX + 2, inner.maxX - 2);
-        placeRow("z", inner.minX + 2, inner.minX + 20, inner.minZ + 26, inner.maxZ - 26);
-        placeRow("z", inner.maxX - 20, inner.maxX - 2, inner.minZ + 26, inner.maxZ - 26);
+        placeRow("x", inner.minZ + 2, inner.minZ + 20, inner.minX + 2, inner.maxX - 2, -1, b.minZ + SIDEWALK_WIDTH);
+        placeRow("x", inner.maxZ - 20, inner.maxZ - 2, inner.minX + 2, inner.maxX - 2, 1, b.maxZ - SIDEWALK_WIDTH);
+        placeRow("z", inner.minX + 2, inner.minX + 20, inner.minZ + 26, inner.maxZ - 26, -1, b.minX + SIDEWALK_WIDTH);
+        placeRow("z", inner.maxX - 20, inner.maxX - 2, inner.minZ + 26, inner.maxZ - 26, 1, b.maxX - SIDEWALK_WIDTH);
       }
     }
     // Landmark: Home Garage building next to the promenade marker is part of the waterfront block.
+    addMesh(trimLight.build(), trimLightMat, { cast: true });
+    if (!drives.isEmpty) addMesh(drives.build(), jettyMat);
+    addMesh(trimDark.build(), trimDarkMat, { cast: true });
     for (const [style, gb] of Object.entries(builders) as [FacadeStyle, GeoBuilder][]) {
       if (gb.isEmpty) continue;
       addMesh(gb.build(), [facadeMats[style], roofMat], { cast: true });

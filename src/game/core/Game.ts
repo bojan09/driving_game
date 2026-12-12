@@ -935,7 +935,10 @@ export class Game {
     setTime: (h: number) => {
       this.env.timeOfDay = h;
     },
-    setWeather: (w: "clear" | "cloudy" | "rain" | "fog") => this.env.setWeather(w),
+    setWeather: (w: "clear" | "cloudy" | "rain" | "fog", instant = false) => {
+      this.env.setWeather(w);
+      if (instant) this.env.update(0, this.focus(), true);
+    },
     enter: () => this.enterVehicle(),
     /** Move the player's car (debug/screenshots). */
     teleport: (x: number, z: number, heading: number) => this.vehicle?.teleport(x, terrainHeight(x, z) + 1, z, heading),

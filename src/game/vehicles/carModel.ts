@@ -156,7 +156,7 @@ function buildCar(def: VehicleDefinition, rideHeight: number): CarGeometries {
   };
   const planAt = (z: number) => {
     const e = Math.min(front - z, z - rear);
-    return 0.82 + 0.18 * Math.sqrt(Math.min(1, Math.max(0, e) / 0.7));
+    return 0.86 + 0.14 * Math.sqrt(Math.min(1, Math.max(0, e) / 0.45));
   };
   const bottomAt = (z: number) => {
     const e = Math.min(front - z, z - rear);
@@ -214,7 +214,7 @@ function buildCar(def: VehicleDefinition, rideHeight: number): CarGeometries {
     const base = fullRing(z);
     const cy = (bottomAt(z) + topAt(z)) / 2;
     for (const sc of scales) {
-      const bulge = 0.05 * (1 - sc * sc);
+      const bulge = 0.03 * (1 - sc * sc);
       sections.push({ z: z + sign * bulge, ring: base.map(([x, y]) => [x * sc, cy + (y - cy) * sc]), cap: true });
     }
   };
@@ -346,6 +346,86 @@ function buildCar(def: VehicleDefinition, rideHeight: number): CarGeometries {
       }
     }
   }
+  // ---- Panel gaps and door handles ----
+  const handles: THREE.BufferGeometry[] = [];
+  // Thin dark strips laid 2 mm proud of the skin, following its curvature.
+  const seamC = new THREE.Color("#07080a");
+  const pushTri = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, n: THREE.Vector3) => {
+    for (const v of [a, b, c]) {
+      trimP.push(v.x, v.y, v.z);
+      trimN.push(n.x, n.y, n.z);
+      trimC.push(seamC.r, seamC.g, seamC.b);
+    }
+  };
+  const realStart = 5; // sections before this are the rear cap
+  const sectionAt = (z: number) => {
+    let best = realStart;
+    for (let j = realStart; j < nSec - 5; j++) if (Math.abs(sections[j].z - z) < Math.abs(sections[best].z - z)) best = j;
+    return best;
+  };
+  /** Vertical seam at length position z, over ring rows [r0, r1] on both sides. */
+  const vSeam = (z: number, r0: number, r1: number) => {
+    const j = sectionAt(z);
+    for (const side of [1, -1]) {
+      for (let row = r0; row < r1; row++) {
+        const i0 = side > 0 ? row : RING - row;
+        const i1 = side > 0 ? row + 1 : RING - row - 1;
+        const P = (i: number) => new THREE.Vector3().fromArray(pos, (j * RING + (i % RING)) * 3);
+        const Nn = (i: number) => new THREE.Vector3().fromArray(nor, (j * RING + (i % RING)) * 3);
+        const a = P(i0).addScaledVector(Nn(i0), 0.002);
+        const b = P(i1).addScaledVector(Nn(i1), 0.002);
+        if (carved[j * RING + (i0 % RING)] || carved[j * RING + (i1 % RING)]) continue;
+        const w = 0.004;
+        const n = Nn(i0);
+        const a0 = a.clone().setZ(a.z - w), a1 = a.clone().setZ(a.z + w);
+        const b0 = b.clone().setZ(b.z - w), b1 = b.clone().setZ(b.z + w);
+        if (side > 0) {
+          pushTri(a0, a1, b1, n);
+          pushTri(a0, b1, b0, n);
+        } else {
+          pushTri(a0, b1, a1, n);
+          pushTri(a0, b0, b1, n);
+        }
+      }
+    }
+  };
+  if (!P.bed && !P.cargo) {
+    const frontDoor = Math.min(xF - archR - 0.08, wsBase - 0.05);
+    const rearDoorEnd = Math.max(xR + archR + 0.05, roofR - 0.1);
+    vSeam(frontDoor, 3, 12);
+    if (style !== "coupe" && style !== "hyper") vSeam(bPillar, 3, 12);
+    vSeam(rearDoorEnd, 3, 8);
+    // Door handles.
+    const handleY = belt - 0.07;
+    for (const sx of [-1, 1]) {
+      const zs = style === "coupe" || style === "hyper" ? [rearDoorEnd + 0.35] : [bPillar - 0.25, rearDoorEnd + 0.3];
+      for (const hz of zs) {
+        const hdl = new THREE.BoxGeometry(0.03, 0.03, 0.2);
+        hdl.translate(sx * (hw0 * planAt(hz) * 0.985 + 0.01), handleY, hz);
+        handles.push(colorize(hdl, "#9ea3aa"));
+      }
+    }
+  } else {
+    vSeam(Math.min(xF - archR - 0.08, wsBase - 0.05), 3, 12);
+  }
+  // Hood and boot lid shut lines across the top.
+  const hSeam = (z: number) => {
+    const j = sectionAt(z);
+    for (let row = 9; row < RING - 9; row++) {
+      if (quadRow(row) < 9) continue;
+      const a = new THREE.Vector3().fromArray(pos, (j * RING + row) * 3);
+      const b = new THREE.Vector3().fromArray(pos, (j * RING + row + 1) * 3);
+      const n = new THREE.Vector3().fromArray(nor, (j * RING + row) * 3);
+      a.addScaledVector(n, 0.002);
+      b.addScaledVector(n, 0.002);
+      const w = 0.004;
+      pushTri(a.clone().setZ(a.z - w), b.clone().setZ(b.z + w), a.clone().setZ(a.z + w), n);
+      pushTri(a.clone().setZ(a.z - w), b.clone().setZ(b.z - w), b.clone().setZ(b.z + w), n);
+    }
+  };
+  hSeam(wsBase + 0.04);
+  if (!P.cargo && !P.bed && style !== "suv") hSeam(ghRear - 0.04);
+
   const soup = (p: number[], n: number[], c?: number[]) => {
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.Float32BufferAttribute(p, 3));
@@ -357,6 +437,7 @@ function buildCar(def: VehicleDefinition, rideHeight: number): CarGeometries {
   const shellRear = rear - 0.05;
   const bodyParts: THREE.BufferGeometry[] = [soup(paintP, paintN)];
   const detailParts: THREE.BufferGeometry[] = [soup(trimP, trimN, trimC)];
+  detailParts.push(...handles);
 
   // Wheel-well liners (dark half-cylinders inside the arches).
   for (const wz of [xF, xR]) {
