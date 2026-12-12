@@ -11,8 +11,9 @@ domain; credit is not required but gladly given). Every file and its source page
 processed by `scripts/fetch_assets.py` and `scripts/build_props.mjs`. Thank you to the Poly Haven team and its contributors (each asset's
 author is shown on its source page).
 
-**Everything else is generated in code** and covered by the project's MIT license: models (cars,
-buildings, people, trees and palms, road lamps, landmarks), road markings, foliage and bark textures, and all
+**Everything else is generated in code** and covered by the project's MIT license: models (cars with
+interiors and drivers, buildings, people, trees and palms, road lamps, seagulls, landmarks), the SVG
+effect textures in `public/assets/fx/` (tyre smoke/dust, skid marks), road markings, foliage and bark textures, and all
 sound (engine, music, effects). All vehicle brands and models, places and characters are fictional.
 
 ## Libraries

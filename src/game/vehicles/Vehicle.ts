@@ -9,6 +9,14 @@ import type { OwnedVehicle } from "../save/schema";
 import { getVehicleDef, type VehicleDefinition } from "./definitions";
 import { VehiclePhysics } from "./VehiclePhysics";
 import { CarMaterials, getCarGeometries } from "./carModel";
+import type { Effects } from "../render/Effects";
+
+export type Surface = "road" | "dirt" | "sand";
+
+const _v = new THREE.Vector3();
+const _fwd = new THREE.Vector3();
+const _right = new THREE.Vector3();
+const _contact = { x: 0, y: 0, z: 0 };
 
 type RAPIER = typeof RAPIER_NS;
 
@@ -36,6 +44,11 @@ export class Vehicle {
   private headlight: THREE.SpotLight;
   /** 0..1, set by the game from the time of day / weather. */
   lightsOn = 0;
+  private steeringWheel: THREE.Mesh;
+  private driverMesh: THREE.Mesh;
+  private blurDiscs: THREE.Mesh[] = [];
+  private blurMat: THREE.MeshStandardMaterial;
+  private lastSpin = [0, 0, 0, 0];
 
   constructor(
     R: RAPIER,
@@ -74,7 +87,18 @@ export class Vehicle {
     this.headlight.visible = false;
     this.root.add(this.headlight, this.headlight.target);
 
+    // Interior: animated steering wheel and a driver shown while the car is driven.
+    this.steeringWheel = new THREE.Mesh(geos.steering, mats.details);
+    this.steeringWheel.position.copy(geos.steeringPos);
+    this.steeringWheel.rotation.order = "XYZ";
+    this.steeringWheel.rotation.x = geos.steeringTilt;
+    this.driverMesh = new THREE.Mesh(geos.driver, mats.details);
+    this.driverMesh.visible = false;
+    this.root.add(this.steeringWheel, this.driverMesh);
+
     this.wheelMat = mats.wheelMaterial(owned.rims);
+    // Spinning rims smear into a disc at speed (cheap motion blur).
+    this.blurMat = new THREE.MeshStandardMaterial({ color: this.wheelMat.color, roughness: 0.45, metalness: 0.7, transparent: true, opacity: 0, depthWrite: false });
     for (let i = 0; i < 4; i++) {
       const pivot = new THREE.Group(); // steering + suspension
       const spin = new THREE.Mesh(geos.wheel, this.wheelMat);
@@ -83,6 +107,11 @@ export class Vehicle {
       const holder = new THREE.Group(); // spin
       holder.add(spin);
       pivot.add(holder);
+      const blur = new THREE.Mesh(geos.wheelBlur, this.blurMat);
+      if (i % 2 === 1) blur.rotation.y = Math.PI;
+      blur.visible = false;
+      pivot.add(blur);
+      this.blurDiscs.push(blur);
       pivot.position.copy(geos.wheelPositions[i]);
       this.root.add(pivot);
       this.wheels.push(pivot);
@@ -120,7 +149,11 @@ export class Vehicle {
   render(alpha: number, dt: number, driving: boolean) {
     this.applyTransform(alpha);
     const vc = this.physics.controller;
+    let spinRate = 0;
     for (let i = 0; i < 4; i++) {
+      const rot = vc.wheelRotation(i) ?? 0;
+      spinRate = Math.max(spinRate, Math.abs(rot - this.lastSpin[i]) / Math.max(dt, 1e-3));
+      this.lastSpin[i] = rot;
       const pivot = this.wheels[i];
       const susp = vc.wheelSuspensionLength(i) ?? this.def.suspension.restLength;
       const c = this.connections[i];
@@ -129,6 +162,14 @@ export class Vehicle {
       const holder = pivot.children[0];
       holder.rotation.x = vc.wheelRotation(i) ?? 0;
     }
+    // Rim blur fades in from ~25 km/h; the spokes fade behind it.
+    const blurA = clamp((spinRate - 18) / 40, 0, 0.85);
+    this.blurMat.opacity = blurA;
+    for (const b of this.blurDiscs) b.visible = blurA > 0.02;
+    // Steering wheel turns ~14x the road-wheel angle.
+    this.steeringWheel.rotation.z = -(vc.wheelSteering(0) ?? 0) * 14;
+    this.driverMesh.visible = driving;
+
     // Brake lights glow brighter when braking or reversing.
     const braking = driving && (this.physics.input.brake > 0.1 || this.physics.input.handbrake);
     const target = braking ? 3.2 : 1.2;
@@ -145,6 +186,71 @@ export class Vehicle {
     this.paintMat.roughness = 0.3 + this.dirt * 0.5;
   }
 
+  private emitAcc = [0, 0, 0, 0, 0];
+
+  /**
+   * Tyre smoke and skid marks when sliding, locking or spinning the wheels;
+   * dust or sand off-road; spray on wet roads; exhaust puffs on throttle.
+   */
+  effects(fx: Effects, dt: number, driving: boolean, surface: Surface, wetness: number) {
+    if (dt <= 0) return;
+    const vc = this.physics.controller;
+    const lv = this.physics.body.linvel();
+    _v.set(lv.x, lv.y, lv.z);
+    const q = this.root.quaternion;
+    _fwd.set(0, 0, 1).applyQuaternion(q);
+    _right.set(-1, 0, 0).applyQuaternion(q);
+    const speed = _v.length();
+    const fwdSpeed = _v.dot(_fwd);
+    const lateral = Math.abs(_v.dot(_right));
+    const inp = this.physics.input;
+    const drift = clamp((lateral - 2) / 4, 0, 1) + (inp.handbrake && speed > 4 ? 0.6 : 0);
+    const lock = inp.brake > 0.85 && fwdSpeed > 9 ? 0.7 : 0;
+    const burnout = driving && inp.throttle > 0.9 && Math.abs(fwdSpeed) < 5 ? 1 : 0;
+    for (let i = 0; i < 4; i++) {
+      const inContact = vc.wheelIsInContact(i);
+      const c = inContact ? vc.wheelContactPoint(i, _contact as never) : null;
+      const rear = i >= 2;
+      const slip = Math.min(1, drift * (rear ? 1 : 0.6) + lock + (rear ? burnout : 0));
+      if (!c) {
+        fx.skids.mark(i, 0, 0, 0, 0);
+        continue;
+      }
+      // Marks only on paved surfaces; off-road the wheels throw dirt instead.
+      fx.skids.mark(i, c.x, c.y, c.z, surface === "road" && slip > 0.15 && speed > 2 ? slip : 0);
+      let rate = 0;
+      let kind: "smoke" | "dust" | "sand" | "spray" = "smoke";
+      if (surface === "road") {
+        if (slip > 0.15) rate = 35 * slip;
+        else if (wetness > 0.3 && speed > 8 && rear) {
+          kind = "spray";
+          rate = clamp((speed - 8) * 2.2, 0, 40) * wetness;
+        }
+      } else if (speed > 3 || slip > 0.2) {
+        kind = surface === "sand" ? "sand" : "dust";
+        rate = clamp(speed * 1.6 + slip * 25, 0, 45) * (rear ? 1 : 0.4);
+      }
+      this.emitAcc[i] += rate * dt;
+      while (this.emitAcc[i] >= 1) {
+        this.emitAcc[i] -= 1;
+        const r = () => Math.random() - 0.5;
+        fx.particles.emit(kind, c.x + r() * 0.3, c.y + 0.15, c.z + r() * 0.3, -_v.x * 0.25 + r() * 1.5, 0.6 + Math.random() * 0.8, -_v.z * 0.25 + r() * 1.5);
+      }
+    }
+    // Exhaust puffs: idle trickle, more on throttle.
+    if (driving) {
+      this.emitAcc[4] += (3 + inp.throttle * 16) * dt;
+      const L = this.def.body.length;
+      const yEx = -this.physics.rideHeight + this.def.body.clearance + 0.07;
+      while (this.emitAcc[4] >= 1) {
+        this.emitAcc[4] -= 1;
+        const sx = (Math.random() < 0.5 ? -0.25 : 0.25) * this.def.body.width;
+        const p = new THREE.Vector3(sx, yEx, -L / 2 - 0.12).applyQuaternion(q).add(this.root.position);
+        fx.particles.emit("exhaust", p.x, p.y, p.z, _v.x * 0.6 - _fwd.x * 1.2, 0.2, _v.z * 0.6 - _fwd.z * 1.2);
+      }
+    }
+  }
+
   setPaint(hex: string) {
     this.owned.paint = hex;
     this.basePaint.set(hex);
@@ -153,6 +259,7 @@ export class Vehicle {
   setRims(hex: string) {
     this.owned.rims = hex;
     this.wheelMat.color.set(hex).lerp(new THREE.Color(1, 1, 1), 0.2);
+    this.blurMat.color.copy(this.wheelMat.color);
   }
 
   get position() {
@@ -168,6 +275,7 @@ export class Vehicle {
     this.paintMat.dispose();
     this.brakeMat.dispose();
     this.wheelMat.dispose();
+    this.blurMat.dispose();
     this.physics.dispose();
   }
 }

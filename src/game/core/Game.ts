@@ -31,6 +31,7 @@ import { newSave, type Appearance, type SaveData, type Settings } from "../save/
 import { loadSave, requestPersistence, writeSave } from "../save/storage";
 import { clamp } from "../util/math";
 import { loadAssets, type GameAssets } from "./assets";
+import { Effects } from "../render/Effects";
 import { PostFX } from "../render/PostFX";
 
 const STEP = 1 / 60;
@@ -61,6 +62,7 @@ export class Game {
   private map!: WorldHandles;
   private signals!: Signals;
   private traffic!: Traffic;
+  private fx!: Effects;
   private peds!: Pedestrians;
   private player!: Player;
   private rig!: CameraRig;
@@ -168,6 +170,8 @@ export class Game {
     const focus = new THREE.Vector3(pos.x, 0, pos.z);
     this.traffic = new Traffic(RAPIER, this.world, this.map.graph, this.signals, this.carMats, this.quality.traffic, focus);
     this.scene.add(this.traffic.group);
+    this.fx = new Effects();
+    this.scene.add(this.fx.group);
     this.peds = new Pedestrians(this.map.blocks, this.quality.pedestrians, focus);
     this.scene.add(this.peds.group);
 
@@ -394,7 +398,12 @@ export class Game {
     if (this.vehicle) {
       this.vehicle.lightsOn = Math.min(1, Math.max(0, (this.env.nightFactor - 0.25) / 0.4) + this.env.wetness * 0.5);
       this.vehicle.render(alpha, dt, this.driving);
+      const vp = this.vehicle.position;
+      const reg = regionAt(vp.x, vp.z);
+      const surface = reg === "offroad" || reg === "hills" ? "dirt" : reg === "beach" ? "sand" : "road";
+      this.vehicle.effects(this.fx, dt, this.driving, surface, this.env.wetness);
     }
+    this.fx.update(dt, 1 - this.env.nightFactor * 0.8);
     if (!this.driving) this.player.render(alpha, dt);
     this.traffic.render(alpha, this.rig.camera.position);
     const cars = this.traffic.positions().map((p) => ({ x: p.x, z: p.z, speed: 8 }));
@@ -942,7 +951,15 @@ export class Game {
     enter: () => this.enterVehicle(),
     /** Move the player's car (debug/screenshots). */
     teleport: (x: number, z: number, heading: number) => this.vehicle?.teleport(x, terrainHeight(x, z) + 1, z, heading),
-    state: () => ({ driving: this.driving, pos: this.focus().toArray(), speed: this.vehicle?.physics.state().speed ?? 0, fps: this.fps }),
+    /** Launch the player's car forward at `mps` (headless tests run at a few fps). */
+    setSpeed: (mps: number) => {
+      const v = this.vehicle;
+      if (!v) return;
+      const f = new THREE.Vector3(0, 0, 1).applyQuaternion(v.root.quaternion);
+      v.physics.body.setLinvel({ x: f.x * mps, y: 0, z: f.z * mps }, true);
+    },
+    fxDebug: () => this.fx,
+    state: () => ({ fx: this.fx.particles.count, driving: this.driving, pos: this.focus().toArray(), speed: this.vehicle?.physics.state().speed ?? 0, fps: this.fps }),
     /** Pin the camera at an offset from the focus (null to release). */
     orbit: (o: [number, number, number, number, number, number] | null) => {
       this.camOverride = o;
@@ -977,6 +994,7 @@ export class Game {
     this.carMats?.dispose();
     this.env?.dispose();
     this.map?.dispose();
+    this.fx?.dispose();
     this.assets?.dispose();
     this.renderer?.dispose();
     this.world?.free();

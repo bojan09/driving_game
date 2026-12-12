@@ -92,7 +92,7 @@ export class Traffic {
       const group = new THREE.Group();
       const body = new THREE.Mesh(geos.body, this.mats.paint(paint));
       body.castShadow = false;
-      group.add(body, new THREE.Mesh(geos.glass, this.mats.glass), new THREE.Mesh(geos.details, this.mats.details), new THREE.Mesh(geos.lights, this.mats.lights), new THREE.Mesh(geos.staticWheels, this.mats.wheel));
+      group.add(body, new THREE.Mesh(geos.glass, this.mats.glass), new THREE.Mesh(geos.details, this.mats.details), new THREE.Mesh(geos.lights, this.mats.lights), new THREE.Mesh(geos.staticWheels, this.mats.wheel), new THREE.Mesh(geos.occupant, this.mats.details));
       this.group.add(group);
       const rb = this.world.createRigidBody(this.R.RigidBodyDesc.kinematicPositionBased().setTranslation(p.x, ride, p.z));
       this.world.createCollider(

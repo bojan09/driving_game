@@ -37,6 +37,7 @@ import {
 } from "./props";
 import { intersectionTexture, ROAD_REPEAT, roadTexture } from "./textures";
 import { createVegetation } from "./vegetation";
+import { createGulls } from "./birds";
 import type { GameAssets } from "../core/assets";
 import { facadeMaterial, groundMaterial, lampLightMap, roofMaterial, terrainMaterial, worldUniforms, type FacadeStyle } from "./materials";
 
@@ -821,6 +822,10 @@ export function buildWorld(
       boats.getMatrixAt(i, m);
       return m;
     });
+    // Seagulls circling over the beach and the shallows.
+    const gulls = track(createGulls(Math.round(14 + 16 * density), { minX: COAST_X - 5, maxX: COAST_X + 160, minZ: -420, maxZ: 420 }));
+    group.add(gulls.mesh);
+    animators.push((dt, night) => gulls.update(dt, night));
     let boatT = 0;
     const bm = new THREE.Matrix4();
     const bq = new THREE.Quaternion();

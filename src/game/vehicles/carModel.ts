@@ -6,6 +6,8 @@
  *  - details: trim, grille, wheel wells, plates (vertex coloured, shared material)
  *  - lights:  head/tail lamps (unlit, vertex coloured, shared material)
  *  - wheel:   one wheel (tyre + rim) for the player's animated wheels
+ *  - steering/driver: interior parts that are animated or toggled separately
+ * The cabin has an interior (dash, seats, door cards) seen through tinted glass.
  * Local frame: +z forward, +y up, origin at the chassis centre used by physics.
  */
 import * as THREE from "three";
@@ -25,6 +27,17 @@ export interface CarGeometries {
   wheelPositions: THREE.Vector3[];
   /** Driver eye position for first-person camera. */
   eye: THREE.Vector3;
+  /** Steering wheel centred on its hub, facing +z; place with `steeringPos`/`steeringTilt`. */
+  steering: THREE.BufferGeometry;
+  steeringPos: THREE.Vector3;
+  /** Rotation about x that tilts the wheel towards the driver. */
+  steeringTilt: number;
+  /** Seated driver figure (vertex coloured), shown when the car is occupied. */
+  driver: THREE.BufferGeometry;
+  /** Driver + steering wheel merged in place (static; for traffic cars). */
+  occupant: THREE.BufferGeometry;
+  /** Spinning-rim blur disc on the outer (+x) face of a wheel, axle along x. */
+  wheelBlur: THREE.BufferGeometry;
 }
 
 interface Profile {
@@ -497,32 +510,163 @@ function buildCar(def: VehicleDefinition, rideHeight: number): CarGeometries {
     detailParts.push(colorize(bedFloor, "#1d1e21"));
   }
 
-  // ---- Lights (unlit material): lens shapes on the nose and tail ----
+  // ---- Lamps: chrome reflector housings with emitters (unlit) behind ----
   const lightParts: THREE.BufferGeometry[] = [];
   const hlY = bot + (noseTop - bot) * 0.78;
+  const hlW = W * 0.2;
   for (const sx of [-1, 1]) {
-    const hl = roundedSlab(W * 0.19, 0.085, 0.06, 0.03);
-    hl.rotateY(sx * 0.18);
-    hl.translate(sx * W * 0.29, hlY, front + 0.015);
-    lightParts.push(colorize(hl, "#f4f7ff"));
-    const drl = roundedSlab(W * 0.17, 0.016, 0.06, 0.006);
-    drl.rotateY(sx * 0.18);
-    drl.translate(sx * W * 0.29, hlY - 0.06, front + 0.012);
-    lightParts.push(colorize(drl, "#ffffff"));
+    const place = (g: THREE.BufferGeometry, dz: number) => {
+      g.rotateY(sx * 0.18);
+      g.translate(sx * W * 0.29, hlY, front + dz);
+      return g;
+    };
+    // Housing: polished reflector bowl, black bezel band at the bottom.
+    detailParts.push(colorize(place(roundedSlab(hlW, 0.1, 0.05, 0.035), 0.004), "#c9ced6"));
+    const bezel = roundedSlab(hlW * 0.96, 0.024, 0.052, 0.01);
+    bezel.translate(0, -0.028, 0);
+    detailParts.push(colorize(place(bezel, 0.006), "#0d0e10"));
+    // Twin projector lenses + an LED daytime-running strip along the top.
+    for (const k of [-0.22, 0.2]) {
+      const proj = new THREE.CylinderGeometry(0.026, 0.026, 0.02, 16);
+      proj.rotateX(Math.PI / 2);
+      proj.translate(k * hlW, 0.008, 0);
+      lightParts.push(colorize(place(proj, 0.03), "#f6f8ff"));
+    }
+    const drl = roundedSlab(hlW * 0.9, 0.012, 0.02, 0.005);
+    drl.translate(0, 0.038, 0);
+    lightParts.push(colorize(place(drl, 0.03), "#ffffff"));
+    // Amber indicator at the outer end.
+    const ind = roundedSlab(0.04, 0.03, 0.02, 0.008);
+    ind.translate(sx * hlW * 0.42, -0.012, 0);
+    lightParts.push(colorize(place(ind, 0.03), "#ff9a1f"));
   }
   const tlY = bot + (tailTop - bot) * 0.8;
-  const bar = roundedSlab(W * 0.5, 0.035, 0.05, 0.015);
-  bar.translate(0, tlY, rear - 0.03);
+  // Light bar: dark red lens with a thin LED line inside.
+  const barLens = roundedSlab(W * 0.5, 0.04, 0.05, 0.015);
+  barLens.translate(0, tlY, rear - 0.025);
+  detailParts.push(colorize(barLens, "#3a0607"));
+  const bar = roundedSlab(W * 0.48, 0.01, 0.02, 0.004);
+  bar.translate(0, tlY, rear - 0.052);
   lightParts.push(colorize(bar, "#ff2a2a"));
   for (const sx of [-1, 1]) {
-    const tl = roundedSlab(W * 0.2, 0.08, 0.06, 0.025);
-    tl.rotateY(-sx * 0.2);
-    tl.translate(sx * W * 0.33, tlY - 0.01, rear - 0.015);
-    lightParts.push(colorize(tl, "#ff3030"));
+    const place = (g: THREE.BufferGeometry, dz: number) => {
+      g.rotateY(Math.PI - sx * 0.2);
+      g.translate(sx * W * 0.33, tlY - 0.01, rear + dz);
+      return g;
+    };
+    detailParts.push(colorize(place(roundedSlab(W * 0.2, 0.085, 0.05, 0.025), -0.012), "#4a0809"));
+    // Three stacked LED strips and a white reversing lamp.
+    for (let k = 0; k < 3; k++) {
+      const strip = roundedSlab(W * 0.17, 0.011, 0.02, 0.004);
+      strip.translate(0, 0.024 - k * 0.022, 0);
+      lightParts.push(colorize(place(strip, -0.04), "#ff3030"));
+    }
+    const rev = roundedSlab(0.05, 0.022, 0.02, 0.006);
+    rev.translate(-sx * W * 0.07, -0.03, 0);
+    lightParts.push(colorize(place(rev, -0.041), "#dfe3ea"));
   }
 
+  // ---- Interior (seen through the glass) ----
+  const eye = new THREE.Vector3(0.38 * Math.min(1, W / 1.9), belt + (roof - belt) * 0.55, (wsBase + roofR) / 2 - 0.1);
+  const cabHW = hw0 * P.cabinTaper * 0.9;
+  const trim = "#1c1d20";
+  const seatC = style === "hyper" || style === "coupe" ? "#2a1512" : "#2b2c30";
+  const box = (w: number, h: number, d: number, x: number, y: number, z: number, color: string, rx = 0) => {
+    const g = new THREE.BoxGeometry(w, h, d);
+    if (rx) g.rotateX(rx);
+    g.translate(x, y, z);
+    detailParts.push(colorize(g, color));
+  };
+  const cushionY = Math.max(bot + 0.2, eye.y - 0.72);
+  // Floor tub, dashboard (with a binnacle and centre screen) and door cards.
+  box(cabHW * 2, 0.04, Math.max(0.4, wsBase - roofR), 0, bot + 0.14, (wsBase + roofR) / 2 - 0.1, "#141416");
+  const dashZ = wsBase - 0.18;
+  box(cabHW * 2, 0.16, 0.42, 0, belt - 0.05, dashZ, trim);
+  box(0.34, 0.07, 0.14, eye.x, belt + 0.04, dashZ - 0.12, "#0b0b0d");
+  box(0.26, 0.15, 0.03, 0, belt + 0.04, dashZ - 0.2, "#0e1622", -0.3);
+  box(0.24, 0.3, 0.3, 0, cushionY + 0.02, eye.z - 0.05, trim); // centre console
+  for (const sx of [-1, 1]) box(0.04, 0.34, Math.max(0.4, wsBase - roofR) * 0.95, sx * (cabHW - 0.02), belt - 0.12, (wsBase + roofR) / 2 - 0.1, "#232428");
+  // Seats: cushion, reclined backrest, headrest.
+  const seat = (x: number, z: number, w: number) => {
+    box(w, 0.12, 0.5, x, cushionY, z, seatC);
+    box(w, 0.6, 0.12, x, cushionY + 0.33, z - 0.3, seatC, -0.22);
+    box(w * 0.55, 0.16, 0.1, x, cushionY + 0.72, z - 0.39, seatC, -0.22);
+  };
+  for (const sx of [-1, 1]) seat(sx * eye.x, eye.z + 0.05, Math.min(0.5, cabHW * 0.8));
+  const rearZ = eye.z - 0.85;
+  if (!P.bed && style !== "hyper" && rearZ > ghRear + 0.15) {
+    box(cabHW * 1.7, 0.12, 0.48, 0, cushionY + 0.02, rearZ, seatC);
+    box(cabHW * 1.7, 0.55, 0.12, 0, cushionY + 0.33, rearZ - 0.3, seatC, -0.2);
+  }
+  // Steering wheel (own geometry, animated): rim, three spokes, hub.
+  const steeringParts: THREE.BufferGeometry[] = [];
+  const rim = new THREE.TorusGeometry(0.17, 0.018, 8, 28);
+  steeringParts.push(colorize(rim, "#121214"));
+  for (const a of [Math.PI / 2 + Math.PI, 0, Math.PI]) {
+    const sp = new THREE.BoxGeometry(0.15, 0.03, 0.015);
+    sp.translate(0.075, 0, 0);
+    sp.rotateZ(a);
+    steeringParts.push(colorize(sp, "#1a1a1d"));
+  }
+  const hubS = new THREE.CylinderGeometry(0.055, 0.06, 0.05, 16);
+  hubS.rotateX(Math.PI / 2);
+  steeringParts.push(colorize(hubS, "#1a1a1d"));
+  const steering = mergeGeometries(steeringParts.map((g) => stripNormals(g.index ? g.toNonIndexed() : g)).map(stripUv))!;
+  const steeringPos = new THREE.Vector3(eye.x, eye.y - 0.3, eye.z + 0.45);
+  const steeringTilt = -0.45;
+  // Column from the dash to the wheel.
+  const col = new THREE.CylinderGeometry(0.025, 0.03, 0.3, 8);
+  col.rotateX(Math.PI / 2 + steeringTilt);
+  col.translate(steeringPos.x, steeringPos.y + 0.04, steeringPos.z + 0.15);
+  detailParts.push(colorize(col, "#0f0f11"));
+
+  // Driver: torso, head with hair, arms reaching for the wheel.
+  const shirtCols = ["#2e4a7a", "#7a2e2e", "#3d6b4a", "#d8d4cc", "#444a52", "#b07a2a"];
+  let hsh = 0;
+  for (const ch of def.id) hsh = (hsh * 31 + ch.charCodeAt(0)) >>> 0;
+  const shirt = shirtCols[hsh % shirtCols.length];
+  const skinCols = ["#c58c63", "#8d5a3b", "#e2b896", "#5d3a26"];
+  const skinC = skinCols[(hsh >> 3) % skinCols.length];
+  const drv: THREE.BufferGeometry[] = [];
+  const dpush = (g: THREE.BufferGeometry, c: string) => drv.push(colorize(g, c));
+  const torso = new THREE.CapsuleGeometry(0.16, 0.3, 4, 10);
+  torso.scale(1.15, 1, 0.75);
+  torso.rotateX(-0.2);
+  torso.translate(eye.x, cushionY + 0.38, eye.z - 0.12);
+  dpush(torso, shirt);
+  const neck = new THREE.CylinderGeometry(0.05, 0.055, 0.1, 8);
+  neck.translate(eye.x, eye.y - 0.16, eye.z - 0.06);
+  dpush(neck, skinC);
+  const head = new THREE.SphereGeometry(0.11, 14, 10);
+  head.scale(0.92, 1.1, 1);
+  head.translate(eye.x, eye.y - 0.04, eye.z - 0.05);
+  dpush(head, skinC);
+  const hairG = new THREE.SphereGeometry(0.116, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.55);
+  hairG.rotateX(-0.35);
+  hairG.translate(eye.x, eye.y - 0.02, eye.z - 0.06);
+  dpush(hairG, ["#1f1510", "#4a2f1d", "#8a6a3a", "#2a2a2a"][(hsh >> 5) % 4]);
+  for (const sx of [-1, 1]) {
+    const sh = new THREE.Vector3(eye.x + sx * 0.18, eye.y - 0.26, eye.z - 0.1);
+    const hand = new THREE.Vector3(steeringPos.x + sx * 0.15, steeringPos.y + 0.02, steeringPos.z - 0.03);
+    const len = sh.distanceTo(hand);
+    const arm = new THREE.CapsuleGeometry(0.045, len - 0.09, 4, 8);
+    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), hand.clone().sub(sh).normalize());
+    arm.applyQuaternion(q);
+    arm.translate((sh.x + hand.x) / 2, (sh.y + hand.y) / 2, (sh.z + hand.z) / 2);
+    dpush(arm, shirt);
+    const hd = new THREE.SphereGeometry(0.04, 8, 6);
+    hd.translate(hand.x, hand.y, hand.z);
+    dpush(hd, skinC);
+  }
+  const driver = mergeGeometries(drv.map((g) => stripNormals(g.index ? g.toNonIndexed() : g)).map(stripUv))!;
+
   // ---- Wheels ----
-  const wheel = buildWheel(r, def.body.style === "pickup" || def.body.style === "suv" ? 0.3 : 0.25);
+  const wheelWidth = def.body.style === "pickup" || def.body.style === "suv" ? 0.3 : 0.25;
+  const wheel = buildWheel(r, wheelWidth);
+  const wheelBlur = new THREE.CylinderGeometry(r * 0.69, r * 0.69, 0.01, 28);
+  wheelBlur.rotateZ(Math.PI / 2);
+  wheelBlur.translate(wheelWidth * 0.46, 0, 0);
+  stripUv(wheelBlur);
   const halfTrack = def.wheel.track / 2;
   const restY = wheelY + 0.02;
   const wheelPositions = [
@@ -551,7 +695,16 @@ function buildCar(def: VehicleDefinition, rideHeight: number): CarGeometries {
     wheel,
     staticWheels,
     wheelPositions,
-    eye: new THREE.Vector3(0.38, belt + (roof - belt) * 0.55, (wsBase + roofR) / 2 - 0.1),
+    eye,
+    steering,
+    steeringPos,
+    steeringTilt,
+    driver,
+    occupant: mergeGeometries([
+      driver,
+      steering.clone().applyMatrix4(new THREE.Matrix4().compose(steeringPos, new THREE.Quaternion().setFromEuler(new THREE.Euler(steeringTilt, 0, 0)), new THREE.Vector3(1, 1, 1))),
+    ])!,
+    wheelBlur,
   };
   return result;
 }
@@ -651,10 +804,23 @@ export class CarMaterials {
   readonly wheel: THREE.MeshStandardMaterial;
   private paints = new Map<string, THREE.MeshStandardMaterial>();
   constructor(private highQuality: boolean) {
-    this.details = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0 });
+    // Trim: dark = plastic/rubber, bright = chrome (handles, lamp reflectors, exhaust).
+    this.details = metalByBrightness(new THREE.MeshStandardMaterial({ vertexColors: true }), [0.62, 0], [0.18, 0.9]);
+    // Tinted glass: the cabin shows through face-on, and Fresnel makes it more
+    // opaque and mirror-like at grazing angles.
+    const glassOpts = { color: 0x1a232c, roughness: 0.03, metalness: 0, transparent: true, opacity: 0.6, depthWrite: false };
     this.glass = highQuality
-      ? new THREE.MeshPhysicalMaterial({ color: 0x18212b, roughness: 0.03, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 1.6 })
-      : new THREE.MeshStandardMaterial({ color: 0x18212b, roughness: 0.05, metalness: 0.6 });
+      ? new THREE.MeshPhysicalMaterial({ ...glassOpts, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 1.8 })
+      : new THREE.MeshStandardMaterial({ ...glassOpts, envMapIntensity: 1.6 });
+    this.glass.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        "#include <opaque_fragment>",
+        `float glassF = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0);
+        diffuseColor.a = mix(diffuseColor.a, 1.0, glassF);
+        #include <opaque_fragment>`,
+      );
+    };
+    this.glass.customProgramCacheKey = () => "car-glass";
     this.lights = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
     this.lights.color.setScalar(1.4);
     this.brakeLights = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
