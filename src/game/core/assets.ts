@@ -1,10 +1,12 @@
 /**
  * Runtime asset loading: CC0 PBR textures and sky panoramas from public/assets
- * (produced by scripts/fetch_assets.py). Everything is loaded once at boot and
+ * (produced by scripts/fetch_assets.py) and street-furniture models
+ * (produced by scripts/build_props.mjs). Everything is loaded once at boot and
  * shared; materials clone textures only to change tiling.
  */
 import * as THREE from "three";
 import { HDRLoader } from "three/examples/jsm/loaders/HDRLoader.js";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
 export const ASSET_BASE = `${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/assets`;
 
@@ -47,8 +49,17 @@ export interface SkyKeyframe {
   lighting: THREE.DataTexture;
 }
 
+export const PROP_MODELS = ["lamp", "bench", "bin", "utility_box", "hydrant"] as const;
+export type PropModelName = (typeof PROP_MODELS)[number];
+
+/** A prop model flattened into (geometry, material) pairs, ready to instance. */
+export interface PropModel {
+  parts: { geometry: THREE.BufferGeometry; material: THREE.Material }[];
+}
+
 export interface GameAssets {
   textures: Record<TextureSetName, PbrSet>;
+  props: Record<PropModelName, PropModel>;
   skies: SkyKeyframe[];
   overcast: SkyKeyframe;
   dispose(): void;
@@ -81,7 +92,31 @@ export async function loadAssets(anisotropy: number, onProgress: (p: number) => 
 
   const manifest = (await (await fetch(`${ASSET_BASE}/sky/skies.json`)).json()) as SkyManifest;
   SKY_CROP = manifest.crop;
-  total = TEXTURE_SETS.length * 3 + manifest.skies.length * 2;
+  total = TEXTURE_SETS.length * 3 + manifest.skies.length * 2 + PROP_MODELS.length;
+
+  const gltfLoader = new GLTFLoader();
+  const disposables: { dispose(): void }[] = [];
+  const propEntries = Promise.all(
+    PROP_MODELS.map(async (name) => {
+      const gltf = await gltfLoader.loadAsync(`${ASSET_BASE}/props/${name}.glb`);
+      gltf.scene.updateMatrixWorld(true);
+      const parts: PropModel["parts"] = [];
+      gltf.scene.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        // Bake the node transform so every part instances from the model origin.
+        const geometry = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld);
+        const material = mesh.material as THREE.MeshStandardMaterial;
+        for (const t of [material.map, material.normalMap, material.roughnessMap, material.metalnessMap, material.aoMap])
+          if (t) t.anisotropy = anisotropy;
+        parts.push({ geometry, material });
+        disposables.push(geometry, material);
+        mesh.geometry.dispose();
+      });
+      tick();
+      return [name, { parts }] as const;
+    }),
+  );
 
   const textureEntries = Promise.all(
     TEXTURE_SETS.map(async (name) => {
@@ -120,14 +155,21 @@ export async function loadAssets(anisotropy: number, onProgress: (p: number) => 
     }),
   );
 
-  const [textures, skies] = await Promise.all([textureEntries, skyEntries]);
+  const [textures, skies, props] = await Promise.all([textureEntries, skyEntries, propEntries]);
   const overcast = skies.find((s) => s.hour < 0)!;
   return {
     textures: Object.fromEntries(textures) as Record<TextureSetName, PbrSet>,
+    props: Object.fromEntries(props) as Record<PropModelName, PropModel>,
     skies: skies.filter((s) => s.hour >= 0).sort((a, b) => a.hour - b.hour),
     overcast,
     dispose() {
       for (const t of all) t.dispose();
+      for (const d of disposables) d.dispose();
+      for (const [, { parts }] of props)
+        for (const { material } of parts) {
+          const m = material as THREE.MeshStandardMaterial;
+          for (const t of [m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.aoMap]) t?.dispose();
+        }
     },
   };
 }

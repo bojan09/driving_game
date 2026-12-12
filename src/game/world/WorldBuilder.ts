@@ -25,10 +25,11 @@ import {
   type RoadGraph,
 } from "./mapData";
 import {
-  benchGeometry,
   createInstanced,
+  instanceModel,
   lampHeadGeometry,
   lampPoleGeometry,
+  lanternGlowGeometry,
   railPostGeometry,
   rockGeometry,
   sailboatGeometry,
@@ -274,10 +275,12 @@ export function buildWorld(
   // ---------- Blocks: sidewalks + inner ground ----------
   onProgress?.(0.4);
   const rng = createRng(1337);
+  let lanternGlass: THREE.MeshStandardMaterial | null = null;
   {
     const slabs = new GeoBuilder();
     const lawns = new GeoBuilder();
     const plazas = new GeoBuilder();
+    const paths = new GeoBuilder();
     const white = new THREE.Color(1, 1, 1);
     for (const b of blocks) {
       slabs.box(b.minX, 0, b.minZ, b.maxX, CURB_HEIGHT, b.maxZ, { uScale: 4, vScale: 4, topScale: 4, topGroup: 0, color: white });
@@ -296,6 +299,17 @@ export function buildWorld(
         [inner.minX / 6, inner.maxZ / 6, inner.maxX / 6, inner.maxZ / 6, inner.maxX / 6, inner.minZ / 6, inner.minX / 6, inner.minZ / 6],
         tint,
       );
+      if (b.kind === "park") {
+        // Paved cross-shaped footpaths (benches and lanterns line them).
+        const cx = (inner.minX + inner.maxX) / 2;
+        const cz = (inner.minZ + inner.maxZ) / 2;
+        const py = y + 0.02;
+        const strip = (x0: number, z0: number, x1: number, z1: number) =>
+          paths.quad(0, { x: x0, y: py, z: z1 }, { x: x1, y: py, z: z1 }, { x: x1, y: py, z: z0 }, { x: x0, y: py, z: z0 }, [0, 0, 1, 0, 1, 1, 0, 1], white);
+        strip(cx - 2.5, inner.minZ, cx + 2.5, inner.maxZ);
+        strip(inner.minX, cz - 2.5, cx - 2.5, cz + 2.5);
+        strip(cx + 2.5, cz - 2.5, inner.maxX, cz + 2.5);
+      }
     }
     // Promenade along the coast + pier + jetty decks.
     const prom = new GeoBuilder();
@@ -322,6 +336,7 @@ export function buildWorld(
     addMesh(pier.build(), pierMat);
     addMesh(jetty.build(), jettyMat);
     addMesh(lawns.build(), grassMat);
+    addMesh(paths.build(), promenadeMat);
     addMesh(plazas.build(), plazaMat);
   }
 
@@ -596,6 +611,10 @@ export function buildWorld(
     const bushes: typeof palms = [];
     const lamps: typeof palms = [];
     const benches: typeof palms = [];
+    const bins: typeof palms = [];
+    const parkLamps: typeof palms = [];
+    const hydrants: typeof palms = [];
+    const boxes: typeof palms = [];
     const rocks: typeof palms = [];
     const y = CURB_HEIGHT;
 
@@ -630,6 +649,15 @@ export function buildWorld(
       palms.push({ x: PROMENADE.maxX - 2.5, y, z, rot: rng.range(0, 6.28), scale: rng.range(0.85, 1.2) });
       palms.push({ x: PROMENADE.minX + 2.0, y, z: z + 11, rot: rng.range(0, 6.28), scale: rng.range(0.8, 1.1) });
     }
+    // Seafront: lanterns between the palms, benches facing the sea with a bin beside them.
+    for (let z = Z_LINES[0] - 100 + 11; z < Z_LINES[Z_LINES.length - 1] + 100; z += 22) {
+      if (Math.abs(z - PIER.z) < PIER.halfWidth + 4 || Math.abs(z - JETTY.z) < JETTY.halfWidth + 4) continue;
+      parkLamps.push({ x: PROMENADE.maxX - 1.4, y, z, rot: 0, scale: 1 });
+      if (Math.round(z) % 44 === Math.round(Z_LINES[0] - 89) % 44) {
+        benches.push({ x: PROMENADE.maxX - 2.2, y, z: z + 5, rot: Math.PI / 2, scale: 1 });
+        bins.push({ x: PROMENADE.maxX - 1.2, y, z: z + 6.6, rot: rng.range(0, 6), scale: 1 });
+      }
+    }
     for (const b of blocks) {
       const inner = { minX: b.minX + SIDEWALK_WIDTH, maxX: b.maxX - SIDEWALK_WIDTH, minZ: b.minZ + SIDEWALK_WIDTH, maxZ: b.maxZ - SIDEWALK_WIDTH };
       const r = createRng(b.id * 31 + 5);
@@ -641,6 +669,15 @@ export function buildWorld(
           list.push({ x, y, z: b.maxZ - 2, rot: r.range(0, 6), scale: r.range(0.7, 0.9) });
         }
       }
+      if (b.kind === "buildings" && b.region !== "industrial") {
+        // Street furniture near the corners, on the kerb side of the sidewalk.
+        hydrants.push({ x: b.minX + 3.2, y, z: b.minZ + 0.7, rot: r.range(0, 6), scale: 1 });
+        if (r.chance(0.7)) boxes.push({ x: b.maxX - 3.4, y, z: b.minZ + 0.75, rot: 0, scale: 1 });
+        if (b.region !== "suburbs") {
+          bins.push({ x: b.minX + 6.5, y, z: b.maxZ - 0.7, rot: r.range(0, 6), scale: 1 });
+          bins.push({ x: b.maxX - 6.5, y, z: b.minZ + 0.7, rot: r.range(0, 6), scale: 1 });
+        }
+      }
       if (b.kind === "park") {
         const n = Math.round(45 * density);
         for (let i = 0; i < n; i++) {
@@ -650,10 +687,21 @@ export function buildWorld(
           if (Math.abs(x - (inner.minX + inner.maxX) / 2) < 6 || Math.abs(z - (inner.minZ + inner.maxZ) / 2) < 6) continue;
           (r.chance(0.7) ? trees : bushes).push({ x, y, z, rot: r.range(0, 6), scale: r.range(0.8, 1.3) });
         }
+        const cx = (inner.minX + inner.maxX) / 2;
+        const cz = (inner.minZ + inner.maxZ) / 2;
         for (let i = 0; i < 10; i++) {
-          const cx = (inner.minX + inner.maxX) / 2;
-          const cz = (inner.minZ + inner.maxZ) / 2;
-          benches.push({ x: cx + (i % 2 ? 7.5 : -7.5), y, z: cz - 40 + i * 9, rot: i % 2 ? -Math.PI / 2 : Math.PI / 2, scale: 1 });
+          // Benches face the north-south path; a bin beside every other one.
+          const sx = i % 2 ? 1 : -1;
+          const bz = cz - 40 + i * 9;
+          benches.push({ x: cx + sx * 3.2, y, z: bz, rot: -sx * Math.PI / 2, scale: 1 });
+          if (i % 2 === 0) bins.push({ x: cx + sx * 3.2, y, z: bz + 1.2, rot: r.range(0, 6), scale: 1 });
+        }
+        // Lanterns line both paths.
+        for (let d = -48; d <= 48; d += 16) {
+          if (Math.abs(d) < 8) continue;
+          const lz = cz + d + 4;
+          if (!benches.some((bn) => Math.abs(bn.z - lz) < 2.5 && Math.abs(bn.x - (cx + 3)) < 1)) parkLamps.push({ x: cx + 3.0, y, z: lz, rot: 0, scale: 1 });
+          parkLamps.push({ x: cx + d, y, z: cz - 3.0, rot: 0, scale: 1 });
         }
       }
       if (b.region === "suburbs" && b.kind === "buildings") {
@@ -687,8 +735,8 @@ export function buildWorld(
       const z = hillRng.range(OFFROAD.minZ + 10, OFFROAD.maxZ - 10);
       rocks.push({ x, y: terrainHeight(x, z), z, rot: hillRng.range(0, 6), scale: hillRng.range(0.6, 2) });
     }
-    // Lamp heads sit 1.65 m along the arm (+x rotated by rot).
-    track(lampLightMap(lamps.map((l) => ({ x: l.x + Math.cos(l.rot) * 1.65, z: l.z - Math.sin(l.rot) * 1.65 }))));
+    // Lamp heads sit 1.65 m along the arm (+x rotated by rot); lanterns are over their post.
+    track(lampLightMap([...lamps.map((l) => ({ x: l.x + Math.cos(l.rot) * 1.65, z: l.z - Math.sin(l.rot) * 1.65 })), ...parkLamps]));
     const veg = track(createVegetation(A));
     // Per-instance foliage tint variation (instance colour multiplies the texture).
     const tint = (list: typeof palms, base: [number, number, number], seed: number) => {
@@ -705,7 +753,22 @@ export function buildWorld(
     group.add(createInstanced(veg.bush, veg.foliageMat, tint(bushes, [1, 1, 1], 14), { receiveShadow: true }));
     group.add(createInstanced(track(lampPoleGeometry()), propMat, lamps, { castShadow: quality.shadows }));
     group.add(createInstanced(track(lampHeadGeometry()), lampHeadMat, lamps));
-    group.add(createInstanced(track(benchGeometry()), propMat, benches));
+    // CC0 street furniture (scripts/build_props.mjs).
+    const P = assets.props;
+    // The lantern glass is blended over the glow core, so it glows itself at night.
+    lanternGlass = P.lamp.parts.map((p) => p.material as THREE.MeshStandardMaterial).find((m) => m.name.includes("glass")) ?? null;
+    lanternGlass?.emissive.set(0xffd9a0);
+    group.add(instanceModel(P.lamp, parkLamps, { castShadow: quality.shadows }));
+    group.add(createInstanced(track(lanternGlowGeometry()), lampHeadMat, parkLamps));
+    group.add(instanceModel(P.bench, benches, { castShadow: quality.shadows, receiveShadow: true }));
+    group.add(instanceModel(P.bin, bins, { castShadow: quality.shadows }));
+    group.add(instanceModel(P.hydrant, hydrants, { castShadow: quality.shadows }));
+    group.add(instanceModel(P.utility_box, boxes, { castShadow: quality.shadows, receiveShadow: true }));
+    for (const t of [...parkLamps, ...hydrants]) world.createCollider(R.ColliderDesc.cylinder(0.6, 0.15).setTranslation(t.x, t.y + 0.6, t.z), fixed);
+    for (const t of bins) world.createCollider(R.ColliderDesc.cylinder(0.55, 0.3).setTranslation(t.x, t.y + 0.55, t.z), fixed);
+    for (const t of boxes) world.createCollider(R.ColliderDesc.cuboid(0.27, 0.56, 0.22).setTranslation(t.x, t.y + 0.56, t.z), fixed);
+    for (const t of benches)
+      world.createCollider(R.ColliderDesc.cuboid(0.58, 0.45, 0.25).setTranslation(t.x, t.y + 0.45, t.z).setRotation({ x: 0, y: Math.sin(t.rot / 2), z: 0, w: Math.cos(t.rot / 2) }), fixed);
     group.add(createInstanced(track(rockGeometry()), propMat, rocks, { receiveShadow: true }));
     // Rocks are solid.
     for (const r of rocks) {
@@ -774,6 +837,7 @@ export function buildWorld(
     // Lamps glow at night.
     animators.push((_dt, night) => {
       lampHeadMat.emissiveIntensity = night > 0.35 ? 2.2 * night : 0;
+      if (lanternGlass) lanternGlass.emissiveIntensity = night > 0.35 ? 1.6 * night : 0;
     });
   }
 

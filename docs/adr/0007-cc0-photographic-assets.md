@@ -15,6 +15,13 @@ alone produces poorly.
 - Geometry stays procedural (lofted car bodies, buildings, vegetation), now shaded with
   physically based materials, image-based lighting and a post-processing pipeline
   (`postprocessing` + `n8ao`: ambient occlusion, bloom, ACES tone mapping, SMAA).
+- Small **street-furniture models** (lamp, bench, bin, utility box, hydrant) are taken from Poly
+  Haven too: `scripts/build_props.mjs` (dev-only `@gltf-transform/*`, `meshoptimizer`, `sharp`)
+  removes unwanted variants, re-centres, joins and welds them, simplifies each to a triangle budget
+  (~1–2.6k) and re-encodes textures as 256–512 px WebP, giving ~0.6 MB of GLB in
+  `public/assets/props/`. They are loaded with three's `GLTFLoader` and drawn as instanced meshes
+  (one draw call per part). Poly Haven's trees (0.3–17M triangles) and its loose modular kits are
+  not usable this way; trees stay procedural.
 - No models with third-party branding; no assets under licenses requiring attribution or
   share-alike, so the project stays MIT + CC0.
 

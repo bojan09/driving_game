@@ -58,6 +58,7 @@ The included GitHub Actions workflow publishes to GitHub Pages on every push to 
 
 ## License
 
-Code: MIT. Sky HDRIs and surface textures are CC0 from Poly Haven (~14 MB, `public/assets/`,
-reproducible with `python3 scripts/fetch_assets.py`); models and audio are generated in code.
+Code: MIT. Sky HDRIs, surface textures and street-furniture models are CC0 from Poly Haven
+(~15 MB, `public/assets/`, reproducible with `python3 scripts/fetch_assets.py` and
+`node scripts/build_props.mjs`); all other models and audio are generated in code.
 See [CREDITS.md](CREDITS.md).

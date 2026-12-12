@@ -2,15 +2,17 @@
 
 ## Assets
 
-**Photographic assets (CC0).** Sky HDRIs and PBR surface textures come from
+**Photographic assets (CC0).** Sky HDRIs, PBR surface textures and street-furniture models
+(street lamp, bench, bin, utility box, fire hydrant) come from
 [Poly Haven](https://polyhaven.com) under [CC0 1.0](https://polyhaven.com/license) (public
 domain; credit is not required but gladly given). Every file and its source page is listed in
-[`public/assets/SOURCES.json`](public/assets/SOURCES.json); they are downloaded and processed by
-`scripts/fetch_assets.py`. Thank you to the Poly Haven team and its contributors (each asset's
+[`public/assets/SOURCES.json`](public/assets/SOURCES.json) and
+[`public/assets/props/SOURCES.json`](public/assets/props/SOURCES.json); they are downloaded and
+processed by `scripts/fetch_assets.py` and `scripts/build_props.mjs`. Thank you to the Poly Haven team and its contributors (each asset's
 author is shown on its source page).
 
 **Everything else is generated in code** and covered by the project's MIT license: models (cars,
-buildings, people, trees and palms, landmarks), road markings, foliage and bark textures, and all
+buildings, people, trees and palms, road lamps, landmarks), road markings, foliage and bark textures, and all
 sound (engine, music, effects). All vehicle brands and models, places and characters are fictional.
 
 ## Libraries

@@ -1,0 +1,35 @@
+{
+  "license": "CC0 1.0 (public domain) — https://polyhaven.com/license",
+  "props": {
+    "lamp": {
+      "source": "https://polyhaven.com/a/street_lamp_01",
+      "triangles": 2606,
+      "sourceTriangles": 30610,
+      "bytes": 137208
+    },
+    "bench": {
+      "source": "https://polyhaven.com/a/painted_wooden_bench",
+      "triangles": 630,
+      "sourceTriangles": 630,
+      "bytes": 91264
+    },
+    "bin": {
+      "source": "https://polyhaven.com/a/metal_trash_can",
+      "triangles": 999,
+      "sourceTriangles": 4880,
+      "bytes": 141916
+    },
+    "utility_box": {
+      "source": "https://polyhaven.com/a/utility_box_01",
+      "triangles": 900,
+      "sourceTriangles": 4404,
+      "bytes": 116748
+    },
+    "hydrant": {
+      "source": "https://polyhaven.com/a/fire_hydrant",
+      "triangles": 1348,
+      "sourceTriangles": 43158,
+      "bytes": 84132
+    }
+  }
+}

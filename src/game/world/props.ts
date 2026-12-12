@@ -1,11 +1,13 @@
 /**
- * Procedural prop geometries (lamps, umbrellas, rocks, benches...).
- * Vegetation lives in vegetation.ts.
+ * Procedural prop geometries (road lamps, umbrellas, rocks, boats...) and
+ * instancing helpers. Vegetation lives in vegetation.ts; CC0 street
+ * furniture models are loaded in core/assets.ts.
  * Each prop is one merged, vertex-coloured geometry rendered as an
  * InstancedMesh, so hundreds of props cost one draw call per type.
  */
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import type { PropModel } from "../core/assets";
 
 function colored(geo: THREE.BufferGeometry, color: THREE.ColorRepresentation) {
   const g = geo.index ? geo.toNonIndexed() : geo;
@@ -34,6 +36,13 @@ export function lampHeadGeometry() {
   return head;
 }
 
+/** Glowing core inside the street_lamp_01 lantern glass (y 3.14-3.51 m). */
+export function lanternGlowGeometry() {
+  const core = new THREE.CylinderGeometry(0.11, 0.08, 0.3, 8);
+  core.translate(0, 3.32, 0);
+  return core;
+}
+
 export function umbrellaGeometry() {
   const pole = new THREE.CylinderGeometry(0.04, 0.04, 2.4, 5);
   pole.translate(0, 1.2, 0);
@@ -46,18 +55,6 @@ export function rockGeometry() {
   const r = new THREE.DodecahedronGeometry(1, 0);
   r.scale(1.4, 0.8, 1.1);
   return colored(r, "#8d8579");
-}
-
-export function benchGeometry() {
-  const seat = new THREE.BoxGeometry(1.8, 0.08, 0.5);
-  seat.translate(0, 0.45, 0);
-  const back = new THREE.BoxGeometry(1.8, 0.45, 0.06);
-  back.translate(0, 0.75, -0.22);
-  const l1 = new THREE.BoxGeometry(0.08, 0.45, 0.45);
-  l1.translate(-0.8, 0.22, 0);
-  const l2 = l1.clone();
-  l2.translate(1.6, 0, 0);
-  return mergeGeometries([colored(seat, "#8a5a33"), colored(back, "#8a5a33"), colored(l1, "#30343a"), colored(l2, "#30343a")])!;
 }
 
 export function railPostGeometry() {
@@ -114,4 +111,15 @@ export function createInstanced(
   mesh.receiveShadow = opts.receiveShadow ?? false;
   mesh.computeBoundingSphere();
   return mesh;
+}
+
+/** Instance every part of a loaded prop model with the same transforms. */
+export function instanceModel(
+  model: PropModel,
+  transforms: Parameters<typeof createInstanced>[2],
+  opts: Parameters<typeof createInstanced>[3] = {},
+) {
+  const g = new THREE.Group();
+  for (const p of model.parts) g.add(createInstanced(p.geometry, p.material, transforms, opts));
+  return g;
 }
