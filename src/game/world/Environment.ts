@@ -19,8 +19,8 @@ import { SKY_CROP, type GameAssets, type SkyKeyframe } from "../core/assets";
 export type Weather = "clear" | "cloudy" | "rain" | "fog";
 
 const WEATHER_PARAMS: Record<Weather, { overcast: number; fog: number; wet: number; rain: number }> = {
-  clear: { overcast: 0, fog: 0.0007, wet: 0, rain: 0 },
-  cloudy: { overcast: 0.75, fog: 0.0011, wet: 0, rain: 0 },
+  clear: { overcast: 0, fog: 0.00045, wet: 0, rain: 0 },
+  cloudy: { overcast: 0.75, fog: 0.0008, wet: 0, rain: 0 },
   rain: { overcast: 1, fog: 0.0024, wet: 1, rain: 1 },
   fog: { overcast: 0.85, fog: 0.0065, wet: 0.3, rain: 0 },
 };

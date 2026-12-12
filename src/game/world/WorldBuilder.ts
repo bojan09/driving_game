@@ -106,7 +106,8 @@ export function buildWorld(
   const promenadeMat = track(groundMaterial(T.promenade, { tile: 2.5, variation: 0.1 }));
   const pierMat = track(groundMaterial(T.planks, { tile: 3, variation: 0.15, wetResponse: 0.8 }));
   const jettyMat = track(groundMaterial(T.sidewalk, { tile: 4, variation: 0.2, tint: 0xd8d6d0 }));
-  const grassMat = track(groundMaterial(T.grass, { tile: 3, variation: 0.25, wetResponse: 0.3 }));
+  // Irrigated city lawns are greener than the dry hillside grass texture.
+  const grassMat = track(groundMaterial(T.grass, { tile: 3, variation: 0.25, wetResponse: 0.3, tint: new THREE.Color(0.72, 1.0, 0.48) }));
   const plazaMat = track(groundMaterial(T.plaza, { tile: 3, variation: 0.12 }));
   const roofMat = track(roofMaterial(T.roof, T.roof_tiles));
   const trimLightMat = track(groundMaterial(T.facade_concrete, { tile: 2.5, variation: 0.1, tint: 0xe4e1da, wetResponse: 0.4 }));

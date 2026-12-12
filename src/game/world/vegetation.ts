@@ -80,59 +80,76 @@ function paintFrond(ctx: CanvasRenderingContext2D, x0: number, y0: number, w: nu
 
 /** A roughly round cluster of small leaves. */
 function paintLeaves(ctx: CanvasRenderingContext2D, x0: number, y0: number, s: number, rng: Rng) {
+  // A ragged twig cluster: several overlapping lobes of small leaves rather
+  // than one disc, so the card silhouette reads as foliage, not a plate.
   const cx = x0 + s / 2;
   const cy = y0 + s / 2;
-  for (let i = 0; i < 900; i++) {
+  const lobes = Array.from({ length: 7 }, (_, i) => {
+    const a = (i / 7) * Math.PI * 2 + rng.range(-0.3, 0.3);
+    const d = i === 0 ? 0 : rng.range(0.16, 0.27) * s;
+    return { x: cx + Math.cos(a) * d, y: cy + Math.sin(a) * d, r: i === 0 ? s * 0.2 : rng.range(0.1, 0.17) * s };
+  });
+  // Twigs from the centre to each lobe.
+  ctx.strokeStyle = hsl(25, 0.3, 0.2, 0.8);
+  for (const l of lobes) {
+    ctx.lineWidth = rng.range(1.5, 3);
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(l.x, l.y);
+    ctx.stroke();
+  }
+  for (let i = 0; i < 2600; i++) {
+    const l = lobes[Math.floor(rng.next() * lobes.length)];
     const a = rng.range(0, Math.PI * 2);
-    const rr = Math.sqrt(rng.next()) * s * 0.44;
-    const x = cx + Math.cos(a) * rr;
-    const y = cy + Math.sin(a) * rr;
-    const depth = rr / (s * 0.44); // outer leaves are lit, inner ones shaded
+    const rr = Math.sqrt(rng.next()) * l.r;
+    const x = l.x + Math.cos(a) * rr;
+    const y = l.y + Math.sin(a) * rr;
+    // Outer leaves (of the lobe and of the whole cluster) are lit, inner ones shaded.
+    const depth = 0.5 * (rr / l.r) + 0.5 * Math.min(1, Math.hypot(x - cx, y - cy) / (s * 0.42));
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(rng.range(0, Math.PI * 2));
-    ctx.fillStyle = hsl(rng.range(88, 112), rng.range(0.38, 0.55), 0.13 + depth * 0.16 + rng.range(-0.03, 0.04));
-    const L = rng.range(9, 15);
+    ctx.fillStyle = hsl(rng.range(86, 114), rng.range(0.36, 0.55), 0.11 + depth * 0.2 + rng.range(-0.03, 0.04));
+    const L = rng.range(5, 9);
     ctx.beginPath();
     ctx.ellipse(0, 0, L, L * 0.45, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   }
-  // Twigs peeking through.
-  ctx.strokeStyle = hsl(25, 0.3, 0.2, 0.7);
-  ctx.lineWidth = 2;
-  for (let i = 0; i < 10; i++) {
-    const a = rng.range(0, Math.PI * 2);
-    ctx.beginPath();
-    ctx.moveTo(cx, cy);
-    ctx.lineTo(cx + Math.cos(a) * s * 0.3, cy + Math.sin(a) * s * 0.3);
-    ctx.stroke();
-  }
 }
 
-/** A conifer branch: twig along the region's u axis (base at u0) with needles. */
 function paintPine(ctx: CanvasRenderingContext2D, x0: number, y0: number, w: number, h: number, rng: Rng) {
+  // One branch seen from above: a twig along the card's u axis with dense,
+  // overlapping needle sprigs. A solid dark core keeps alpha coverage high
+  // so the branch survives mip-mapping at distance.
   const cy = y0 + h / 2;
-  for (let b = 0; b < 14; b++) {
-    const t = b / 14;
-    const x = x0 + 8 + t * (w - 30);
-    const len = (h / 2 - 8) * (1 - t * 0.7);
-    ctx.strokeStyle = hsl(25, 0.3, 0.22);
-    ctx.lineWidth = 2;
+  for (let b = 0; b < 16; b++) {
+    const t = b / 16;
+    const x = x0 + 6 + t * (w - 26);
+    const len = (h / 2 - 6) * (1 - t * 0.75);
     for (const side of [-1, 1]) {
+      const ex = x + len * 0.55;
+      const ey = cy + side * len;
+      // Core mass of the sprig.
+      ctx.fillStyle = hsl(rng.range(125, 145), 0.35, rng.range(0.1, 0.15));
+      ctx.beginPath();
+      ctx.ellipse((x + ex) / 2, (cy + ey) / 2, Math.hypot(ex - x, ey - cy) / 2, len * 0.14 + 3, Math.atan2(ey - cy, ex - x), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = hsl(25, 0.3, 0.2);
+      ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(x, cy);
-      ctx.lineTo(x + len * 0.6, cy + side * len);
+      ctx.lineTo(ex, ey);
       ctx.stroke();
-      for (let k = 0; k < 26; k++) {
-        const s = k / 26;
-        const px = x + len * 0.6 * s;
-        const py = cy + side * len * s;
-        ctx.strokeStyle = hsl(rng.range(120, 150), rng.range(0.3, 0.45), rng.range(0.12, 0.24));
-        ctx.lineWidth = 1.6;
+      for (let k = 0; k < 70; k++) {
+        const s = rng.next();
+        const px = x + (ex - x) * s;
+        const py = cy + (ey - cy) * s;
+        ctx.strokeStyle = hsl(rng.range(118, 150), rng.range(0.3, 0.5), rng.range(0.1, 0.3));
+        ctx.lineWidth = rng.range(1.8, 3);
         ctx.beginPath();
         ctx.moveTo(px, py);
-        ctx.lineTo(px + rng.range(4, 10), py + rng.range(-9, 9));
+        ctx.lineTo(px + rng.range(3, 12), py + rng.range(-12, 12));
         ctx.stroke();
       }
     }
@@ -358,19 +375,31 @@ export function treeParts(seed = 2): PlantParts {
     const end = new THREE.Vector3(Math.cos(a) * 1.6, H + rng.range(1.2, 2.4), Math.sin(a) * 1.6);
     tube(trunk, [new THREE.Vector3(0, H - 0.2, 0), new THREE.Vector3(end.x * 0.5, (H + end.y) / 2 + 0.2, end.z * 0.5), end], [0.14, 0.1, 0.05], TREE_BARK, 6, 0.5, 0.2);
   }
-  // Canopy: cards scattered through an ellipsoid, facing roughly outwards.
-  const n = 60;
-  for (let i = 0; i < n; i++) {
-    const u = rng.next() * 2 - 1;
-    const th = rng.range(0, Math.PI * 2);
-    const rr = Math.cbrt(rng.range(0.25, 1));
-    const dir = new THREE.Vector3(Math.sqrt(1 - u * u) * Math.cos(th), u * 0.8, Math.sqrt(1 - u * u) * Math.sin(th));
-    const c = crown.clone().add(dir.clone().multiply(new THREE.Vector3(2.5, 2.0, 2.5)).multiplyScalar(rr));
-    const right = new THREE.Vector3(rng.range(-1, 1), rng.range(-0.4, 0.4), rng.range(-1, 1)).normalize();
-    const upv = new THREE.Vector3().crossVectors(dir, right).normalize();
-    if (upv.lengthSq() < 0.01) continue;
-    const s = rng.range(1.6, 2.4);
-    card(leaves, c, right, upv, s, s, LEAVES, crown, 0.25, 0.5 + rr * 0.5);
+  // Canopy: a few overlapping sub-crowns (an irregular, lobed outline), each
+  // filled with leaf-cluster cards facing roughly outwards.
+  const subs = [{ c: crown, r: new THREE.Vector3(2.2, 1.7, 2.2) }];
+  for (let k = 0; k < 4; k++) {
+    const a = (k / 4) * Math.PI * 2 + rng.range(-0.4, 0.4);
+    subs.push({
+      c: crown.clone().add(new THREE.Vector3(Math.cos(a) * 1.4, rng.range(-0.5, 0.7), Math.sin(a) * 1.4)),
+      r: new THREE.Vector3(1.0, 0.85, 1.0).multiplyScalar(rng.range(1.2, 1.6)),
+    });
+  }
+  for (const sc of subs) {
+    const n = sc.c === crown ? 34 : 24;
+    for (let i = 0; i < n; i++) {
+      const u = rng.next() * 2 - 1;
+      const th = rng.range(0, Math.PI * 2);
+      const rr = Math.cbrt(rng.range(0.3, 1));
+      const dir = new THREE.Vector3(Math.sqrt(1 - u * u) * Math.cos(th), u, Math.sqrt(1 - u * u) * Math.sin(th));
+      const c = sc.c.clone().add(dir.clone().multiply(sc.r).multiplyScalar(rr));
+      const out = c.clone().sub(crown).normalize();
+      const right = new THREE.Vector3(rng.range(-1, 1), rng.range(-0.5, 0.5), rng.range(-1, 1)).normalize();
+      const upv = new THREE.Vector3().crossVectors(out, right).normalize();
+      if (upv.lengthSq() < 0.01) continue;
+      const s = rng.range(1.2, 1.8);
+      card(leaves, c, right, upv, s, s, LEAVES, crown, 0.25, 0.5 + rr * 0.5);
+    }
   }
   return { trunk: trunk.build(), foliage: leaves.build() };
 }
@@ -379,24 +408,36 @@ export function pineParts(seed = 3): PlantParts {
   const rng = createRng(seed);
   const trunk = new Mesher();
   const leaves = new Mesher();
-  const H = 9;
-  tube(trunk, [new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, H, 0)], [0.25, 0.05], TREE_BARK, 6, 0.5);
-  const tiers = 9;
+  const H = 10;
+  tube(trunk, [new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, H, 0)], [0.28, 0.05], TREE_BARK, 6, 0.5);
+  const tiers = 13;
+  const up = new THREE.Vector3(0, 1, 0);
   for (let i = 0; i < tiers; i++) {
     const t = i / tiers;
-    const y = 1.6 + t * (H - 1.8);
-    const R = lerp(2.4, 0.5, t);
-    const count = Math.max(4, Math.round(lerp(9, 4, t)));
-    const centre = new THREE.Vector3(0, y - 0.5, 0);
+    const y = 1.4 + t * (H - 1.6);
+    const R = lerp(2.9, 0.45, Math.pow(t, 0.9));
+    const count = Math.max(5, Math.round(lerp(11, 5, t)));
+    const centre = new THREE.Vector3(0, y - 0.6, 0);
     for (let k = 0; k < count; k++) {
-      const a = (k / count) * Math.PI * 2 + i * 0.7 + rng.range(-0.2, 0.2);
-      const radial = new THREE.Vector3(Math.cos(a), -0.35, Math.sin(a)).normalize();
+      const a = (k / count) * Math.PI * 2 + i * 0.7 + rng.range(-0.25, 0.25);
+      const droop = lerp(-0.45, -0.15, t) + rng.range(-0.08, 0.08);
+      const radial = new THREE.Vector3(Math.cos(a), droop, Math.sin(a)).normalize();
       const side = new THREE.Vector3(-Math.sin(a), 0, Math.cos(a));
-      // Card spans from the trunk outwards (u along the branch), tilted to droop.
-      const c = new THREE.Vector3(0, y, 0).addScaledVector(radial, R / 2);
-      const tilt = side.clone().multiplyScalar(0.9).add(new THREE.Vector3(0, 0.45, 0)).normalize();
-      card(leaves, c, radial, tilt, R, R * 0.8, PINE, centre, 0.4, 0.3 + t);
+      const r = R * rng.range(0.85, 1.1);
+      // Card spans from the trunk outwards (u along the branch); two crossed
+      // cards per branch so it reads from the side as well as from above.
+      const c = new THREE.Vector3(0, y, 0).addScaledVector(radial, r / 2);
+      const flat = side.clone().multiplyScalar(0.95).addScaledVector(up, 0.3).normalize();
+      const steep = side.clone().multiplyScalar(0.35).addScaledVector(up, 0.94).normalize();
+      card(leaves, c, radial, flat, r, r * 0.85, PINE, centre, 0.45, 0.3 + t);
+      card(leaves, c, radial, steep, r, r * 0.55, PINE, centre, 0.45, 0.3 + t);
     }
+  }
+  // Leader at the top.
+  const tip = new THREE.Vector3(0, H - 0.2, 0);
+  for (const a of [0, Math.PI / 2]) {
+    const r = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
+    card(leaves, tip, up, r, 1.6, 0.7, PINE, new THREE.Vector3(0, H - 1, 0), 0.4, 1.3);
   }
   return { trunk: trunk.build(), foliage: leaves.build() };
 }

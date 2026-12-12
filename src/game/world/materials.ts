@@ -258,7 +258,7 @@ export function terrainMaterial(grass: PbrSet, sand: PbrSet, rock: PbrSet, dirt:
         vec3 cG = mix(texture2D(map, uvA).rgb, texture2D(map, uvB).rgb, 0.35 + far * 0.5);
         vec3 cS = texture2D(tSand, uvA * 1.4).rgb;
         vec3 cR = mix(texture2D(tRock, uvA * 0.5).rgb, texture2D(tRock, uvB * 0.5).rgb, 0.5);
-        vec3 cD = texture2D(tDirt, uvA).rgb;
+        vec3 cD = mix(texture2D(tDirt, uvA).rgb, texture2D(tDirt, mat2(0.8, -0.6, 0.6, 0.8) * uvA * 0.43 + 0.31).rgb, 0.5);
         vec3 albedo = cG * sw.x + cS * sw.y + cR * sw.z + cD * sw.w;
         albedo *= 0.85 + wFbm(vWP.xz * 0.01) * 0.3;
         diffuseColor.rgb *= albedo;`,
