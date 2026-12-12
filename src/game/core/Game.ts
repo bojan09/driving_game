@@ -10,6 +10,7 @@ import { QUALITY, type QualityConfig } from "./quality";
 import { Input } from "../input/Input";
 import { Environment } from "../world/Environment";
 import { buildWorld, type WorldHandles } from "../world/WorldBuilder";
+import { terrainHeight } from "../world/mapData";
 import { findRoute, nearestNode, regionAt, REGION_NAMES, WATER_LEVEL, COAST_X, type RegionId } from "../world/mapData";
 import { POIS, type Poi } from "../world/pois";
 import { Signals } from "../traffic/Signals";
@@ -936,6 +937,8 @@ export class Game {
     },
     setWeather: (w: "clear" | "cloudy" | "rain" | "fog") => this.env.setWeather(w),
     enter: () => this.enterVehicle(),
+    /** Move the player's car (debug/screenshots). */
+    teleport: (x: number, z: number, heading: number) => this.vehicle?.teleport(x, terrainHeight(x, z) + 1, z, heading),
     state: () => ({ driving: this.driving, pos: this.focus().toArray(), speed: this.vehicle?.physics.state().speed ?? 0, fps: this.fps }),
     /** Pin the camera at an offset from the focus (null to release). */
     orbit: (o: [number, number, number, number, number, number] | null) => {
