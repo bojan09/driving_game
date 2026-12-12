@@ -78,7 +78,7 @@ export function driveCommand(def: VehicleDefinition, forwardSpeed: number, input
     brake = Math.max(brake, def.brakeForce * 0.04);
   }
 
-  let brakeFront = brake * 0.6;
+  const brakeFront = brake * 0.6;
   let brakeRear = brake * 0.4;
   if (input.handbrake) {
     brakeRear = Math.max(brakeRear, def.brakeForce * 0.9);

@@ -83,7 +83,7 @@ export function newSave(now = Date.now()): SaveData {
     appearance: { skin: "#c98e66", shirt: "#3a7bd5", pants: "#2d3340", hair: "#2a1d14", hat: false },
     garage: [{ uid: "v1", defId: STARTER_VEHICLE_ID, paint: "#2f6fd6", rims: "#c9ccd1" }],
     activeVehicle: "v1",
-    position: { x: 300, y: 1, z: 20, heading: Math.PI, inVehicle: false },
+    position: { x: 339, y: 1, z: 40, heading: Math.PI, inVehicle: false },
     collected: [],
     discoveredRegions: [],
     activityBest: {},

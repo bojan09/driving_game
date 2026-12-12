@@ -53,7 +53,8 @@ describe("blocks and regions", () => {
   });
   it("keeps the city flat and the sea below water", () => {
     expect(terrainHeight(0, 0)).toBe(0);
-    expect(terrainHeight(-700, 500)).toBe(0);
+    expect(terrainHeight(-770, 500)).toBe(0);
+    expect(terrainHeight(-650, -120)).toBeGreaterThan(5);
     expect(terrainHeight(600, 0)).toBeLessThan(-2);
     expect(terrainHeight(-1100, 0)).toBeGreaterThan(10);
   });

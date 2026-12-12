@@ -137,8 +137,38 @@ export function hillNoise(x: number, z: number) {
   );
 }
 
+/** Off-road park: a finer-resolution area of dirt mounds west of the city. */
+export const OFFROAD = { minX: -760, maxX: -500, minZ: -540, maxZ: 540 } as const;
+
+const MOUNDS: [number, number, number, number][] = [
+  // x, z, radius, height
+  [-600, -420, 45, 7],
+  [-690, -300, 35, 5],
+  [-560, -200, 30, 4],
+  [-650, -120, 55, 9],
+  [-700, 40, 40, 6],
+  [-590, 110, 28, 3.5],
+  [-640, 230, 50, 8],
+  [-560, 330, 35, 5],
+  [-700, 420, 45, 7],
+];
+
+export function offroadHeight(x: number, z: number): number {
+  if (x < OFFROAD.minX || x > OFFROAD.maxX || z < OFFROAD.minZ || z > OFFROAD.maxZ) return 0;
+  const edge = Math.min(x - OFFROAD.minX, OFFROAD.maxX - x, z - OFFROAD.minZ, OFFROAD.maxZ - z);
+  const fade = smoothstep(0, 25, edge);
+  let h = 0;
+  for (const [mx, mz, r, mh] of MOUNDS) {
+    const d2 = ((x - mx) ** 2 + (z - mz) ** 2) / (r * r);
+    h += mh * Math.exp(-d2 * 2.2);
+  }
+  h += 0.35 * Math.sin(x * 0.21) * Math.cos(z * 0.17);
+  return Math.max(0, h) * fade;
+}
+
 /** Terrain height at (x, z). Flat city, sloping beach to the east, hills elsewhere. */
 export function terrainHeight(x: number, z: number): number {
+  if (x >= OFFROAD.minX && x <= OFFROAD.maxX && z >= OFFROAD.minZ && z <= OFFROAD.maxZ) return offroadHeight(x, z);
   const dx = Math.max(FLAT.minX - x, 0, x - FLAT.maxX);
   const dz = Math.max(FLAT.minZ - z, 0, z - FLAT.maxZ);
   const outside = Math.hypot(dx, dz);

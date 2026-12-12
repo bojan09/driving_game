@@ -1,36 +1,62 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Solenne Bay — open-world driving in the browser
 
-## Getting Started
+A free, open-source, kid-friendly open-world driving and exploration game.
+Drive a fictional coastal city, race rivals, deliver parcels, run a taxi,
+take photos of landmarks, collect Sun Tokens and customise your cars.
+No violence, no crime, no gambling, no ads, no tracking, no accounts.
 
-First, run the development server:
+**Stack:** Next.js (static export) · three.js · Rapier physics (WASM) · GSAP · Tailwind CSS.
+Progress is saved in your browser only (IndexedDB, with export/import to a file).
+
+## Play
+
+- Desktop: `W A S D` / arrows to drive or walk, `Shift` boost/run, `Space` handbrake/jump,
+  `E` interact (get in/out, start activities), `C` camera, `R` reset car, `M` map, `Esc` pause.
+  Gamepads work too.
+- Phone / tablet (landscape): on-screen steering arrows, pedals, boost and handbrake,
+  or tilt steering (Settings). On foot: joystick, sprint and jump.
+
+## What's in the box (v0.1)
+
+| Area | Content |
+|---|---|
+| World | ~1 km² coastal city plus surrounding hills and coast: downtown, suburbs, waterfront boardwalk, industrial district, hills, off-road park, beach, pier with Ferris wheel, lighthouse |
+| Life | Traffic that follows lanes and obeys traffic lights, pedestrians, day/night cycle, clear/cloudy/rain/fog weather |
+| Vehicles | 6 fictional cars (sedan, sports, pickup, SUV, van, hypercar), each with data-driven handling; paint and rim colours |
+| Activities | 2 races against rivals, 2 time trials, an off-road rally, parcel delivery, taxi fares, a parking challenge, 3 photo spots |
+| Progression | Credits, XP and levels, vehicle and activity unlocks, medals, best times, 20 collectibles, region discovery |
+| UI | Minimap with GPS routing, full map with waypoints, garage/dealership, character editor, settings, pause menu |
+
+## Develop
+
+```bash
+npm install
+```
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+```bash
+npm run check        # lint + typecheck + unit tests
+```
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+npm run build && npm run smoke   # static export + headless browser smoke test
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+The smoke test needs Playwright with Chromium available (`npm i --no-save playwright && npx playwright install chromium`).
 
-## Learn More
+Docs: [architecture](docs/ARCHITECTURE.md) · [roadmap](docs/ROADMAP.md) · [decision records](docs/adr/) ·
+[contributing](CONTRIBUTING.md) · [credits](CREDITS.md).
 
-To learn more about Next.js, take a look at the following resources:
+## Deploy
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Any static host works: `npm run build` writes the site to `out/`.
+The included GitHub Actions workflow publishes to GitHub Pages on every push to `main`
+(enable Pages → "GitHub Actions" in the repository settings).
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## License
 
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Code: MIT. All art, models, textures and audio are generated procedurally in code — there are no
+third-party asset files. See [CREDITS.md](CREDITS.md).

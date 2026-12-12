@@ -29,6 +29,13 @@ export interface VehicleState {
   grounded: number; // wheels in contact
 }
 
+export function bodyHeightFor(def: VehicleDefinition) {
+  return Math.max(0.5, (def.body.height - def.body.clearance) * 0.62);
+}
+export function rideHeightFor(def: VehicleDefinition) {
+  return def.body.clearance + bodyHeightFor(def) / 2;
+}
+
 const ZERO_INPUT: DriveInput = { throttle: 0, brake: 0, steer: 0, handbrake: false, boost: false };
 
 export class VehiclePhysics {
@@ -54,8 +61,8 @@ export class VehiclePhysics {
     this.def = def;
     this.split = driveSplit(def);
     const { body: b, wheel: w, suspension: s } = def;
-    this.bodyHeight = Math.max(0.5, (b.height - b.clearance) * 0.62);
-    this.rideHeight = b.clearance + this.bodyHeight / 2;
+    this.bodyHeight = bodyHeightFor(def);
+    this.rideHeight = rideHeightFor(def);
 
     const q = { x: 0, y: Math.sin(heading / 2), z: 0, w: Math.cos(heading / 2) };
     this.body = world.createRigidBody(
