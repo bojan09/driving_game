@@ -58,5 +58,6 @@ The included GitHub Actions workflow publishes to GitHub Pages on every push to 
 
 ## License
 
-Code: MIT. All art, models, textures and audio are generated procedurally in code — there are no
-third-party asset files. See [CREDITS.md](CREDITS.md).
+Code: MIT. Sky HDRIs and surface textures are CC0 from Poly Haven (~14 MB, `public/assets/`,
+reproducible with `python3 scripts/fetch_assets.py`); models and audio are generated in code.
+See [CREDITS.md](CREDITS.md).

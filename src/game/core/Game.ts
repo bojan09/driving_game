@@ -390,7 +390,10 @@ export class Game {
     const focus = this.focus();
     this.env.update(dt, focus);
     this.map.update(dt, this.env.nightFactor, this.env.wetness);
-    if (this.vehicle) this.vehicle.render(alpha, dt, this.driving);
+    if (this.vehicle) {
+      this.vehicle.lightsOn = Math.min(1, Math.max(0, (this.env.nightFactor - 0.25) / 0.4) + this.env.wetness * 0.5);
+      this.vehicle.render(alpha, dt, this.driving);
+    }
     if (!this.driving) this.player.render(alpha, dt);
     this.traffic.render(alpha, this.rig.camera.position);
     const cars = this.traffic.positions().map((p) => ({ x: p.x, z: p.z, speed: 8 }));

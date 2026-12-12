@@ -26,21 +26,18 @@ import {
 } from "./mapData";
 import {
   benchGeometry,
-  bushGeometry,
   createInstanced,
   lampHeadGeometry,
   lampPoleGeometry,
-  palmGeometry,
-  pineGeometry,
   railPostGeometry,
   rockGeometry,
   sailboatGeometry,
-  treeGeometry,
   umbrellaGeometry,
 } from "./props";
 import { intersectionTexture, ROAD_REPEAT, roadTexture } from "./textures";
+import { createVegetation } from "./vegetation";
 import type { GameAssets } from "../core/assets";
-import { facadeMaterial, groundMaterial, roofMaterial, terrainMaterial, worldUniforms, type FacadeStyle } from "./materials";
+import { facadeMaterial, groundMaterial, lampLightMap, roofMaterial, terrainMaterial, worldUniforms, type FacadeStyle } from "./materials";
 
 type RAPIER = typeof RAPIER_NS;
 
@@ -549,10 +546,22 @@ export function buildWorld(
       const z = hillRng.range(OFFROAD.minZ + 10, OFFROAD.maxZ - 10);
       rocks.push({ x, y: terrainHeight(x, z), z, rot: hillRng.range(0, 6), scale: hillRng.range(0.6, 2) });
     }
-    group.add(createInstanced(track(palmGeometry()), propMatDouble, palms, { castShadow: quality.shadows }));
-    group.add(createInstanced(track(treeGeometry()), propMat, trees, { castShadow: quality.shadows }));
-    group.add(createInstanced(track(pineGeometry()), propMat, pines));
-    group.add(createInstanced(track(bushGeometry()), propMat, bushes));
+    // Lamp heads sit 1.65 m along the arm (+x rotated by rot).
+    track(lampLightMap(lamps.map((l) => ({ x: l.x + Math.cos(l.rot) * 1.65, z: l.z - Math.sin(l.rot) * 1.65 }))));
+    const veg = track(createVegetation(A));
+    // Per-instance foliage tint variation (instance colour multiplies the texture).
+    const tint = (list: typeof palms, base: [number, number, number], seed: number) => {
+      const tr = createRng(seed);
+      return list.map((t) => ({ ...t, color: new THREE.Color(base[0] * tr.range(0.85, 1.1), base[1] * tr.range(0.9, 1.08), base[2] * tr.range(0.85, 1.1)) }));
+    };
+    const shadows = { castShadow: quality.shadows, receiveShadow: true };
+    group.add(createInstanced(veg.palm.trunk, veg.barkMat, palms, shadows));
+    group.add(createInstanced(veg.palm.foliage, veg.foliageMat, tint(palms, [1, 1, 0.95], 11), shadows));
+    group.add(createInstanced(veg.tree.trunk, veg.barkMat, trees, shadows));
+    group.add(createInstanced(veg.tree.foliage, veg.foliageMat, tint(trees, [1, 1, 1], 12), shadows));
+    group.add(createInstanced(veg.pine.trunk, veg.barkMat, pines, { receiveShadow: true }));
+    group.add(createInstanced(veg.pine.foliage, veg.foliageMat, tint(pines, [0.95, 1, 0.95], 13), { receiveShadow: true }));
+    group.add(createInstanced(veg.bush, veg.foliageMat, tint(bushes, [1, 1, 1], 14), { receiveShadow: true }));
     group.add(createInstanced(track(lampPoleGeometry()), propMat, lamps, { castShadow: quality.shadows }));
     group.add(createInstanced(track(lampHeadGeometry()), lampHeadMat, lamps));
     group.add(createInstanced(track(benchGeometry()), propMat, benches));
@@ -740,6 +749,7 @@ export function buildWorld(
   // Window lights at night; roads get glossier in the rain.
   animators.push((_dt, night, wet) => {
     worldUniforms.uNight.value = night;
+    worldUniforms.uTime.value += _dt;
     worldUniforms.uWet.value = wet;
   });
 

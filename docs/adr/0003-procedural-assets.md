@@ -1,6 +1,6 @@
 # ADR 0003 — Procedural assets only
 
-**Status:** accepted
+**Status:** superseded by [ADR 0007](0007-cc0-photographic-assets.md)
 
 **Decision.** All meshes, textures and audio are generated in code (canvas textures, merged
 geometry, Web Audio synthesis). No asset files.

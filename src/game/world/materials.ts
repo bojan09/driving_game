@@ -20,7 +20,55 @@ import type { PbrSet } from "../core/assets";
 export const worldUniforms = {
   uWet: { value: 0 },
   uNight: { value: 0 },
+  /** Seconds, for wind animation. */
+  uTime: { value: 0 },
+  /** Top-down map of street-lamp light pools (see lampLightMap) and its world bounds (minX, minZ, size). */
+  uLampMap: { value: null as THREE.Texture | null },
+  uLampBounds: { value: new THREE.Vector3(-1024, -1024, 2048) },
 };
+
+/**
+ * Bakes the light pools of street lamps into a top-down texture. Ground
+ * materials add it (times albedo) at night: hundreds of lamps for the cost of
+ * one texture fetch, instead of hundreds of real lights.
+ */
+export function lampLightMap(lamps: { x: number; z: number }[], bounds = { minX: -1024, minZ: -1024, size: 2048 }, px = 2048) {
+  const c = document.createElement("canvas");
+  c.width = px;
+  c.height = px;
+  const ctx = c.getContext("2d")!;
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, px, px);
+  ctx.globalCompositeOperation = "lighter";
+  const k = px / bounds.size;
+  for (const l of lamps) {
+    const x = (l.x - bounds.minX) * k;
+    const y = (l.z - bounds.minZ) * k;
+    const r = 16 * k;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, "rgba(255, 196, 120, 0.9)");
+    g.addColorStop(0.35, "rgba(255, 176, 100, 0.45)");
+    g.addColorStop(1, "rgba(255, 160, 90, 0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(x - r, y - r, 2 * r, 2 * r);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.flipY = false;
+  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+  worldUniforms.uLampMap.value = t;
+  worldUniforms.uLampBounds.value.set(bounds.minX, bounds.minZ, bounds.size);
+  return t;
+}
+
+const LAMP_GLSL = /* glsl */ `
+  uniform sampler2D uLampMap; uniform vec3 uLampBounds;
+  vec3 lampPool(vec2 xz) {
+    vec2 uv = (xz - uLampBounds.xy) / uLampBounds.z;
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec3(0.0);
+    return texture2D(uLampMap, uv).rgb;
+  }
+`;
 
 const NOISE_GLSL = /* glsl */ `
   float wHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -101,9 +149,10 @@ export function groundMaterial(set: PbrSet, o: GroundOptions): THREE.MeshStandar
       .replace(
         "#include <common>",
         `#include <common>
-        uniform float uVar; uniform float uWet; uniform float uWetResp; uniform sampler2D uMarks;
+        uniform float uVar; uniform float uWet; uniform float uWetResp; uniform sampler2D uMarks; uniform float uNight;
         varying vec2 vWXZ; varying vec2 vOwnUv;
-        ${NOISE_GLSL}`,
+        ${NOISE_GLSL}
+        ${LAMP_GLSL}`,
       )
       .replace(
         "#include <color_fragment>",
@@ -126,6 +175,11 @@ export function groundMaterial(set: PbrSet, o: GroundOptions): THREE.MeshStandar
         "#include <metalnessmap_fragment>",
         `#include <metalnessmap_fragment>
         metalnessFactor = min(metalnessFactor, 0.05);`,
+      )
+      .replace(
+        "#include <emissivemap_fragment>",
+        `#include <emissivemap_fragment>
+        totalEmissiveRadiance += diffuseColor.rgb * lampPool(vWXZ) * smoothstep(0.3, 0.8, uNight) * 2.2;`,
       )
       .replace(
         "#include <normal_fragment_maps>",
@@ -355,10 +409,10 @@ export function facadeMaterial(style: FacadeStyle, wall: PbrSet, bay: number, fl
       )
       .replace(
         "#include <emissivemap_fragment>",
-        `float lit = step(1.0 - uLit, wHash(cellId * 3.1 + bSeed * 13.0)) * glassM;
+        `float lit = step(1.0 - uLit * 0.75, wHash(cellId * 3.1 + bSeed * 13.0)) * glassM * (1.0 - blinds * 0.5);
         float storeLit = ground * winM * 0.9 + fascia * step(0.5, wSeed) * 0.6;
         vec3 warm = mix(vec3(1.0, 0.72, 0.42), vec3(0.75, 0.85, 1.0), step(0.75, wHash(cellId + 9.0)));
-        totalEmissiveRadiance = warm * (lit * (0.6 + 0.9 * wHash(cellId * 5.3)) + storeLit) * smoothstep(0.35, 0.85, uNight) * 2.2;`,
+        totalEmissiveRadiance = warm * (lit * (0.25 + 0.75 * pow(wHash(cellId * 5.3), 2.0)) + storeLit * 0.8) * smoothstep(0.35, 0.85, uNight) * 1.1;`,
       )
       .replace(
         "#include <aomap_fragment>",

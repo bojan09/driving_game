@@ -231,14 +231,17 @@ export class Environment {
           return -smoothstep(350.0, 450.0, x) * 2.4 - smoothstep(450.0, 700.0, x) * 5.0;
         }
         // Sum of directional waves (analytic gradient) — several octaves for small chop.
-        vec2 waveGrad(vec2 p) {
+        // fp = world-space pixel footprint: octaves finer than a pixel are faded
+        // out instead of aliasing into glitter.
+        vec2 waveGrad(vec2 p, float fp) {
           vec2 g = vec2(0.0);
           float t = uTime;
           float a = 0.32; float f = 0.3; float s = 1.0;
           vec2 dir = vec2(0.8, 0.3);
           for (int i = 0; i < 7; i++) {
             dir = normalize(vec2(dir.x * 0.8 - dir.y * 0.6, dir.x * 0.6 + dir.y * 0.8) + vec2(0.13 * float(i), -0.07));
-            g += dir * cos(dot(p, dir) * f + t * s) * a * f;
+            float k = 1.0 - smoothstep(0.35, 1.1, f * fp);
+            g += dir * cos(dot(p, dir) * f + t * s) * a * f * k;
             a *= 0.62; f *= 1.75; s *= 1.33;
           }
           return g;
@@ -247,7 +250,12 @@ export class Environment {
           vec3 view = cameraPosition - vWorld;
           float dist = length(view);
           vec3 V = view / dist;
-          vec2 g = waveGrad(vWorld.xz) * mix(1.0, 0.25, smoothstep(60.0, 1200.0, dist));
+          // Footprint is very anisotropic at grazing angles: filter waves by the
+          // minor axis (like anisotropic filtering), roughen by the major one.
+          float fx = length(dFdx(vWorld.xz));
+          float fy = length(dFdy(vWorld.xz));
+          vec2 g = waveGrad(vWorld.xz, min(fx, fy) * 1.5) * mix(1.0, 0.6, smoothstep(60.0, 1200.0, dist));
+          float rough = clamp(max(fx, fy) * 0.15, 0.0, 1.0); // lost micro-normals become roughness
           vec3 N = normalize(vec3(-g.x, 1.0, -g.y));
           float fres = 0.02 + 0.98 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
           float depth = ${WATER_LEVEL.toFixed(2)} - beach(vWorld.x);
@@ -256,9 +264,10 @@ export class Environment {
           vec3 R = reflect(-V, N);
           R.y = abs(R.y);
           vec3 refl = skyColor(R);
-          vec3 col = mix(body, refl, clamp(fres, 0.0, 1.0));
+          vec3 col = mix(body, refl, clamp(fres, 0.0, 0.8));
           vec3 H = normalize(uSunDir + V);
-          float spec = pow(max(dot(N, H), 0.0), 600.0) * 40.0 + pow(max(dot(N, H), 0.0), 60.0) * 0.6;
+          float e1 = mix(600.0, 60.0, rough);
+          float spec = pow(max(dot(N, H), 0.0), e1) * mix(40.0, 6.0, rough) + pow(max(dot(N, H), 0.0), 60.0) * 0.6;
           col += uSunColor * spec * smoothstep(-0.02, 0.08, uSunDir.y);
           float foamLine = smoothstep(0.5, 0.0, depth);
           float foam = foamLine * (0.55 + 0.45 * sin(vWorld.z * 0.35 + uTime * 1.7 + vWorld.x * 0.8));

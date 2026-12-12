@@ -30,8 +30,14 @@ Next.js (static export, client-only page)
 - **Road graph is the single source of truth.** Road meshes, intersections, traffic lanes, signals,
   minimap, full map and GPS routing (Dijkstra) are all derived from `mapData.ts`.
 - **Data-driven content.** Vehicles and activities are plain objects; handling differences are data.
+- **Rendering.** Photographic HDRI sky cross-faded by time of day, image-based lighting from a
+  PMREM of the blended HDRIs, PBR materials patched with `onBeforeCompile` (`world/materials.ts`:
+  world-space ground, splat terrain, procedural facades, roofs), alpha-card vegetation
+  (`world/vegetation.ts`), and a post stack in `render/PostFX.ts` (N8AO, bloom, ACES, SMAA).
+  Street-lamp light is baked into a top-down light-pool map instead of real lights.
+  See [ADR 0007](adr/0007-cc0-photographic-assets.md).
 - **Draw-call budget.** Static geometry is merged per material (`GeoBuilder`), props use `InstancedMesh`,
-  textures are generated once on canvases. Quality presets (`core/quality.ts`) scale shadows, pixel
+  CC0 textures are loaded once and shared. Quality presets (`core/quality.ts`) scale shadows, pixel
   ratio, densities, traffic and pedestrians; adaptive resolution keeps frame time stable.
 - **Saves are data, not objects.** `SaveData` is versioned and migrated; corrupted saves fall back to
   defaults instead of crashing.

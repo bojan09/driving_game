@@ -585,7 +585,7 @@ export class CarMaterials {
     let m = this.paints.get(hex);
     if (!m) {
       m = this.highQuality
-        ? new THREE.MeshPhysicalMaterial({ color: hex, roughness: 0.38, metalness: 0.55, clearcoat: 1, clearcoatRoughness: 0.04 })
+        ? new THREE.MeshPhysicalMaterial({ color: hex, roughness: 0.42, metalness: 0.3, clearcoat: 0.9, clearcoatRoughness: 0.06, envMapIntensity: 0.75 })
         : new THREE.MeshStandardMaterial({ color: hex, roughness: 0.28, metalness: 0.5 });
       this.paints.set(hex, m);
     }

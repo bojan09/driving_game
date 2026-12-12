@@ -32,6 +32,10 @@ export class Vehicle {
   dirt = 0;
   readonly eye: THREE.Vector3;
   private connections: THREE.Vector3[] = [];
+  /** Headlight beam (one spot for both lamps keeps the cost to a single light). */
+  private headlight: THREE.SpotLight;
+  /** 0..1, set by the game from the time of day / weather. */
+  lightsOn = 0;
 
   constructor(
     R: RAPIER,
@@ -63,6 +67,12 @@ export class Vehicle {
     const glass = new THREE.Mesh(geos.glass, mats.glass);
     glass.castShadow = castShadow;
     this.root.add(this.body, glass, details, this.lights);
+    const front = this.def.body.length / 2;
+    this.headlight = new THREE.SpotLight(0xfff1dc, 0, 80, 0.62, 0.55, 1.4);
+    this.headlight.position.set(0, 0.1, front - 0.2);
+    this.headlight.target.position.set(0, -0.9, front + 14);
+    this.headlight.visible = false;
+    this.root.add(this.headlight, this.headlight.target);
 
     this.wheelMat = mats.wheelMaterial(owned.rims);
     for (let i = 0; i < 4; i++) {
@@ -124,6 +134,10 @@ export class Vehicle {
     const target = braking ? 3.2 : 1.2;
     const cur = this.brakeMat.color.r;
     this.brakeMat.color.setScalar(cur + (target - cur) * clamp(dt * 12, 0, 1));
+
+    // Headlights at night (beam + brighter lenses).
+    this.headlight.visible = this.lightsOn > 0.05;
+    this.headlight.intensity = 900 * this.lightsOn;
 
     // Dirt: muddy tint + rougher paint.
     const mud = new THREE.Color(0.42, 0.33, 0.24);
