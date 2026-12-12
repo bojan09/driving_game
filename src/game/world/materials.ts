@@ -300,7 +300,8 @@ export function facadeMaterial(style: FacadeStyle, wall: PbrSet, bay: number, fl
         vec2 f = fract(vCell);
         bool isWall = abs(vWN.y) < 0.5;
         // Per-building seed from the tint colour, per-window seed from the cell.
-        float bSeed = wHash(vec2(dot(vColor.rgb, vec3(17.0, 31.0, 7.0)), 3.7));
+        // Quantised: interpolation jitter through the hash would otherwise turn into per-pixel noise.
+        float bSeed = wHash(vec2(dot(floor(vColor.rgb * 64.0 + 0.5), vec3(1.0, 67.0, 4489.0)) * 0.001, 3.7));
         float wSeed = wHash(cellId + bSeed * 91.0);
         vec4 wr = uWin;
         float ground = step(cellId.y, 0.5) * uStore;

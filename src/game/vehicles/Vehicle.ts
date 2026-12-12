@@ -60,7 +60,9 @@ export class Vehicle {
     details.castShadow = castShadow;
     this.brakeMat = mats.lights.clone();
     this.lights = new THREE.Mesh(geos.lights, this.brakeMat);
-    this.root.add(this.body, details, this.lights);
+    const glass = new THREE.Mesh(geos.glass, mats.glass);
+    glass.castShadow = castShadow;
+    this.root.add(this.body, glass, details, this.lights);
 
     this.wheelMat = mats.wheelMaterial(owned.rims);
     for (let i = 0; i < 4; i++) {

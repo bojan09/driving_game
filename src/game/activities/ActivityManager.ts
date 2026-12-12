@@ -196,7 +196,7 @@ export class ActivityManager {
     const geos = getCarGeometries(def, rideHeightFor(def));
     const mat = new THREE.MeshBasicMaterial({ color: 0xff7a3d, transparent: true, opacity: 0.45, depthWrite: false });
     const mesh = new THREE.Group();
-    mesh.add(new THREE.Mesh(geos.body, mat), new THREE.Mesh(geos.staticWheels, mat));
+    mesh.add(new THREE.Mesh(geos.body, mat), new THREE.Mesh(geos.glass, mat), new THREE.Mesh(geos.staticWheels, mat));
     this.ctx.scene.add(mesh);
     const pos = curve.getPointAt(0);
     mesh.position.set(pos.x, rideHeightFor(def), pos.z);

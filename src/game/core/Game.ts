@@ -416,6 +416,13 @@ export class Game {
       this.rig.updateFoot(dt, this.player.model.root.position, this.player.collider);
     }
 
+    if (this.camOverride) {
+      // Debug/screenshot camera, relative to the current focus (car or player).
+      const f = this.focus();
+      const o = this.camOverride;
+      this.rig.camera.position.set(f.x + o[0], f.y + o[1], f.z + o[2]);
+      this.rig.camera.lookAt(f.x + o[3], f.y + o[4], f.z + o[5]);
+    }
     this.post.setNight(this.env.nightFactor);
     this.post.render(dt);
 
@@ -918,6 +925,8 @@ export class Game {
   }
 
   /** Debug/testing hook: teleport and time controls (used by smoke tests). */
+  private camOverride: [number, number, number, number, number, number] | null = null;
+
   debug = {
     setTime: (h: number) => {
       this.env.timeOfDay = h;
@@ -925,10 +934,9 @@ export class Game {
     setWeather: (w: "clear" | "cloudy" | "rain" | "fog") => this.env.setWeather(w),
     enter: () => this.enterVehicle(),
     state: () => ({ driving: this.driving, pos: this.focus().toArray(), speed: this.vehicle?.physics.state().speed ?? 0, fps: this.fps }),
-    teleportCamera: (x: number, y: number, z: number, lx: number, ly: number, lz: number) => {
-      this.rig.camera.position.set(x, y, z);
-      this.rig.camera.lookAt(lx, ly, lz);
-      this.renderer.render(this.scene, this.rig.camera);
+    /** Pin the camera at an offset from the focus (null to release). */
+    orbit: (o: [number, number, number, number, number, number] | null) => {
+      this.camOverride = o;
     },
   };
 
