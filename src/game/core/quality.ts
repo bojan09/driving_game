@@ -14,6 +14,8 @@ export interface QualityConfig {
   rainDrops: number;
   physicalPaint: boolean;
   viewDistance: number;
+  /** Post-processing: 0 off, 1 bloom/grading/SMAA, 2 + ambient occlusion. */
+  post: 0 | 1 | 2;
 }
 
 export const QUALITY: Record<QualityPreset, QualityConfig> = {
@@ -30,6 +32,7 @@ export const QUALITY: Record<QualityPreset, QualityConfig> = {
     rainDrops: 600,
     physicalPaint: false,
     viewDistance: 1400,
+    post: 0,
   },
   medium: {
     maxPixelRatio: 1.5,
@@ -44,11 +47,12 @@ export const QUALITY: Record<QualityPreset, QualityConfig> = {
     rainDrops: 1200,
     physicalPaint: false,
     viewDistance: 2400,
+    post: 1,
   },
   high: {
     maxPixelRatio: 2,
     minRenderScale: 0.7,
-    antialias: true,
+    antialias: false, // SMAA in the post chain
     shadows: true,
     shadowMapSize: 2048,
     anisotropy: 8,
@@ -58,6 +62,7 @@ export const QUALITY: Record<QualityPreset, QualityConfig> = {
     rainDrops: 2000,
     physicalPaint: true,
     viewDistance: 3200,
+    post: 2,
   },
 };
 

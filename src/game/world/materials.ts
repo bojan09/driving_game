@@ -1,0 +1,420 @@
+/**
+ * Physically based world materials built on MeshStandardMaterial with small
+ * shader patches (onBeforeCompile), so they keep three.js lighting, shadows,
+ * fog and image-based lighting:
+ *
+ *  - groundMaterial: photographic PBR textures mapped in world space
+ *    (seamless across meshes), with large-scale variation to hide tiling,
+ *    optional painted markings, and rain wetness/puddles.
+ *  - terrainMaterial: 4-layer splat (grass / sand / rock / dirt) driven by a
+ *    vertex attribute.
+ *  - facadeMaterial: windows, frames, storefronts and night lighting computed
+ *    per pixel from building UVs, over real wall textures; glass is glossy
+ *    and reflects the sky.
+ *  - roofMaterial: concrete on flat roofs, clay tiles on pitched roofs.
+ */
+import * as THREE from "three";
+import type { PbrSet } from "../core/assets";
+
+/** Uniforms shared by every world material (updated once per frame). */
+export const worldUniforms = {
+  uWet: { value: 0 },
+  uNight: { value: 0 },
+};
+
+const NOISE_GLSL = /* glsl */ `
+  float wHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  float wNoise(vec2 p) {
+    vec2 i = floor(p); vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(wHash(i), wHash(i + vec2(1.0, 0.0)), f.x), mix(wHash(i + vec2(0.0, 1.0)), wHash(i + vec2(1.0, 1.0)), f.x), f.y);
+  }
+  float wFbm(vec2 p) { return wNoise(p) * 0.55 + wNoise(p * 2.13 + 7.1) * 0.3 + wNoise(p * 4.7 + 3.3) * 0.15; }
+`;
+
+function tag(name: string) {
+  return (m: THREE.Material) => {
+    m.customProgramCacheKey = () => name;
+    return m;
+  };
+}
+
+// ------------------------------------------------------------------ ground
+
+export interface GroundOptions {
+  /** Metres per texture repeat. */
+  tile: number;
+  /** Albedo tint (multiplied). */
+  tint?: THREE.ColorRepresentation;
+  /** Strength of large-scale brightness variation (0 = none). */
+  variation?: number;
+  normalScale?: number;
+  /** Optional painted markings (RGBA) mapped with the mesh's own UVs. */
+  markings?: THREE.Texture;
+  /** How much the surface reacts to rain (puddles on roads). */
+  wetResponse?: number;
+  polygonOffset?: boolean;
+  side?: THREE.Side;
+}
+
+export function groundMaterial(set: PbrSet, o: GroundOptions): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({
+    map: set.map,
+    normalMap: set.normalMap,
+    normalScale: new THREE.Vector2(o.normalScale ?? 1, o.normalScale ?? 1),
+    roughnessMap: set.arm,
+    metalnessMap: set.arm,
+    aoMap: set.arm,
+    aoMapIntensity: 0.9,
+    roughness: 1,
+    metalness: 1, // metalness map (blue) is ~0 for these surfaces
+    color: new THREE.Color(o.tint ?? 0xffffff),
+    side: o.side ?? THREE.FrontSide,
+    polygonOffset: !!o.polygonOffset,
+    polygonOffsetFactor: o.polygonOffset ? -2 : 0,
+    polygonOffsetUnits: o.polygonOffset ? -2 : 0,
+  });
+  const uTile = { value: 1 / o.tile };
+  const uVar = { value: o.variation ?? 0.18 };
+  const uWetResp = { value: o.wetResponse ?? 1 };
+  const uMarks = { value: o.markings ?? null };
+  const hasMarks = !!o.markings;
+  m.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, worldUniforms, { uTile, uVar, uWetResp, uMarks });
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nuniform float uTile;\nvarying vec2 vWXZ;\nvarying vec2 vOwnUv;")
+      .replace(
+        "#include <uv_vertex>",
+        `#include <uv_vertex>
+        vec4 wpos4 = modelMatrix * vec4(position, 1.0);
+        #ifdef USE_INSTANCING
+          wpos4 = modelMatrix * instanceMatrix * vec4(position, 1.0);
+        #endif
+        vWXZ = wpos4.xz;
+        vec3 wN = normalize(mat3(modelMatrix) * normal);
+        // Planar XZ on flat faces; vertical faces (kerbs, pier sides) use (x+z, y).
+        vec2 wuv = (abs(wN.y) > 0.5 ? wpos4.xz : vec2(wpos4.x + wpos4.z, wpos4.y)) * uTile;
+        vOwnUv = uv;
+        vMapUv = wuv; vNormalMapUv = wuv; vRoughnessMapUv = wuv; vMetalnessMapUv = wuv; vAoMapUv = wuv;`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+        uniform float uVar; uniform float uWet; uniform float uWetResp; uniform sampler2D uMarks;
+        varying vec2 vWXZ; varying vec2 vOwnUv;
+        ${NOISE_GLSL}`,
+      )
+      .replace(
+        "#include <color_fragment>",
+        `#include <color_fragment>
+        float macroN = wFbm(vWXZ * 0.035);
+        diffuseColor.rgb *= 1.0 + (macroN - 0.5) * 2.0 * uVar;
+        float markA = 0.0;
+        ${hasMarks ? "vec4 mk = texture2D(uMarks, vOwnUv); markA = mk.a; diffuseColor.rgb = mix(diffuseColor.rgb, mk.rgb, mk.a);" : ""}
+        float puddle = smoothstep(0.55, 0.75, wFbm(vWXZ * 0.12 + 5.0)) * uWet * uWetResp;
+        float wetAmt = clamp(uWet * uWetResp * 0.7 + puddle, 0.0, 1.0);
+        diffuseColor.rgb *= 1.0 - wetAmt * 0.45;`,
+      )
+      .replace(
+        "#include <roughnessmap_fragment>",
+        `#include <roughnessmap_fragment>
+        roughnessFactor = mix(roughnessFactor, 0.6, markA);
+        roughnessFactor = mix(roughnessFactor, 0.05, wetAmt);`,
+      )
+      .replace(
+        "#include <metalnessmap_fragment>",
+        `#include <metalnessmap_fragment>
+        metalnessFactor = min(metalnessFactor, 0.05);`,
+      )
+      .replace(
+        "#include <normal_fragment_maps>",
+        `#include <normal_fragment_maps>
+        normal = normalize(mix(normal, nonPerturbedNormal, clamp(puddle * 1.5 + markA * 0.5, 0.0, 1.0)));`,
+      );
+  };
+  return tag(`ground-${hasMarks}`)(m) as THREE.MeshStandardMaterial;
+}
+
+// ------------------------------------------------------------------ terrain
+
+/**
+ * Splat terrain. Geometry needs a vec4 `splat` attribute (grass, sand, rock, dirt weights).
+ */
+export function terrainMaterial(grass: PbrSet, sand: PbrSet, rock: PbrSet, dirt: PbrSet): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({
+    map: grass.map,
+    normalMap: grass.normalMap,
+    roughness: 1,
+    metalness: 0,
+  });
+  const u = {
+    tSand: { value: sand.map },
+    tRock: { value: rock.map },
+    tDirt: { value: dirt.map },
+    nSand: { value: sand.normalMap },
+    nRock: { value: rock.normalMap },
+    nDirt: { value: dirt.normalMap },
+  };
+  m.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, worldUniforms, u);
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nattribute vec4 splat;\nvarying vec4 vSplat;\nvarying vec3 vWP;")
+      .replace(
+        "#include <uv_vertex>",
+        `#include <uv_vertex>
+        vec4 wp4 = modelMatrix * vec4(position, 1.0);
+        vWP = wp4.xyz;
+        vSplat = splat;
+        vMapUv = wp4.xz / 3.0; vNormalMapUv = vMapUv;`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+        uniform sampler2D tSand; uniform sampler2D tRock; uniform sampler2D tDirt;
+        uniform sampler2D nSand; uniform sampler2D nRock; uniform sampler2D nDirt;
+        uniform float uWet;
+        varying vec4 vSplat; varying vec3 vWP;
+        ${NOISE_GLSL}
+        vec4 splatW() {
+          // Break up straight blend borders with noise.
+          float n = wFbm(vWP.xz * 0.08) - 0.5;
+          vec4 w = max(vSplat + vec4(n, -n, n * 0.6, -n * 0.6) * 0.5 * step(0.01, vSplat) , 0.0);
+          w = pow(w, vec4(2.0));
+          return w / max(dot(w, vec4(1.0)), 1e-4);
+        }`,
+      )
+      .replace(
+        "#include <map_fragment>",
+        `vec4 sw = splatW();
+        vec2 uvA = vMapUv; vec2 uvB = vWP.xz / 11.0; // two scales to hide repetition
+        float far = smoothstep(25.0, 140.0, length(vWP - cameraPosition));
+        vec3 cG = mix(texture2D(map, uvA).rgb, texture2D(map, uvB).rgb, 0.35 + far * 0.5);
+        vec3 cS = texture2D(tSand, uvA * 1.4).rgb;
+        vec3 cR = mix(texture2D(tRock, uvA * 0.5).rgb, texture2D(tRock, uvB * 0.5).rgb, 0.5);
+        vec3 cD = texture2D(tDirt, uvA).rgb;
+        vec3 albedo = cG * sw.x + cS * sw.y + cR * sw.z + cD * sw.w;
+        albedo *= 0.85 + wFbm(vWP.xz * 0.01) * 0.3;
+        diffuseColor.rgb *= albedo;`,
+      )
+      .replace(
+        "#include <roughnessmap_fragment>",
+        `float roughnessFactor = mix(0.95, 0.35, uWet * 0.6) * (sw.x + sw.w) + 0.92 * sw.y + 0.8 * sw.z;`,
+      )
+      .replace(
+        "vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;",
+        `vec3 mapN = (texture2D(normalMap, vNormalMapUv).xyz * sw.x + texture2D(nSand, vNormalMapUv * 1.4).xyz * sw.y
+          + texture2D(nRock, vNormalMapUv * 0.5).xyz * sw.z + texture2D(nDirt, vNormalMapUv).xyz * sw.w) * 2.0 - 1.0;`,
+      );
+  };
+  return tag("terrain")(m) as THREE.MeshStandardMaterial;
+}
+
+// ------------------------------------------------------------------ facades
+
+export type FacadeStyle = "glass" | "office" | "residential" | "house" | "warehouse";
+
+interface FacadeParams {
+  /** Window rectangle inside a bay/floor cell: [left, right, bottom, top] (0..1). */
+  win: [number, number, number, number];
+  glassTint: [number, number, number];
+  glassMetal: number;
+  wallTile: number;
+  frame: [number, number, number];
+  /** 1 = ground floor is a glazed storefront. */
+  storefront: number;
+  litRatio: number;
+  /** Horizontal mullion count per window (0 = none). */
+  mullions: number;
+}
+
+const FACADES: Record<FacadeStyle, FacadeParams> = {
+  glass: { win: [0.04, 0.96, 0.1, 0.97], glassTint: [0.2, 0.3, 0.38], glassMetal: 0.65, wallTile: 3, frame: [0.55, 0.58, 0.6], storefront: 1, litRatio: 0.38, mullions: 1 },
+  office: { win: [0.12, 0.88, 0.22, 0.86], glassTint: [0.16, 0.2, 0.24], glassMetal: 0.45, wallTile: 3, frame: [0.25, 0.26, 0.28], storefront: 1, litRatio: 0.45, mullions: 1 },
+  residential: { win: [0.24, 0.76, 0.25, 0.8], glassTint: [0.12, 0.14, 0.16], glassMetal: 0.3, wallTile: 2.5, frame: [0.92, 0.92, 0.9], storefront: 1, litRatio: 0.5, mullions: 1 },
+  house: { win: [0.3, 0.7, 0.3, 0.78], glassTint: [0.1, 0.12, 0.14], glassMetal: 0.25, wallTile: 2.5, frame: [0.95, 0.95, 0.93], storefront: 0, litRatio: 0.55, mullions: 1 },
+  warehouse: { win: [0.05, 0.95, 0.78, 0.92], glassTint: [0.3, 0.35, 0.38], glassMetal: 0.3, wallTile: 2, frame: [0.4, 0.42, 0.44], storefront: 0, litRatio: 0.2, mullions: 0 },
+};
+
+/**
+ * Facade material. Geometry UVs must be in "4 bays × 4 floors per repeat"
+ * (GeoBuilder.box with uScale = bay*4, vScale = floor*4); `bay`/`floor` give metres.
+ */
+export function facadeMaterial(style: FacadeStyle, wall: PbrSet, bay: number, floor: number): THREE.MeshStandardMaterial {
+  const p = FACADES[style];
+  const m = new THREE.MeshStandardMaterial({
+    map: wall.map,
+    normalMap: wall.normalMap,
+    roughnessMap: wall.arm,
+    aoMap: wall.arm,
+    aoMapIntensity: 0.6,
+    roughness: 1,
+    metalness: 0,
+    vertexColors: true,
+    emissive: 0xffffff,
+  });
+  const u = {
+    uCell: { value: new THREE.Vector2(bay, floor) },
+    uWin: { value: new THREE.Vector4(...p.win) },
+    uGlass: { value: new THREE.Color(...p.glassTint) },
+    uGlassMetal: { value: p.glassMetal },
+    uFrame: { value: new THREE.Color(...p.frame) },
+    uWallTile: { value: p.wallTile },
+    uStore: { value: p.storefront },
+    uLit: { value: p.litRatio },
+    uMull: { value: p.mullions },
+  };
+  m.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, worldUniforms, u);
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nuniform vec2 uCell; uniform float uWallTile;\nvarying vec2 vCell;\nvarying vec3 vWP;\nvarying vec3 vWN;")
+      .replace(
+        "#include <uv_vertex>",
+        `#include <uv_vertex>
+        vCell = uv * 4.0; // bays, floors
+        vec2 metres = vCell * uCell;
+        vMapUv = metres / uWallTile; vNormalMapUv = vMapUv; vRoughnessMapUv = vMapUv; vAoMapUv = vMapUv;
+        vWP = (modelMatrix * vec4(position, 1.0)).xyz;
+        vWN = normalize(mat3(modelMatrix) * normal);`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+        varying vec3 vWN;
+        uniform vec4 uWin; uniform vec3 uGlass; uniform float uGlassMetal; uniform vec3 uFrame;
+        uniform float uStore; uniform float uLit; uniform float uMull; uniform float uNight; uniform float uWet; uniform vec2 uCell;
+        varying vec2 vCell; varying vec3 vWP;
+        ${NOISE_GLSL}
+        float rectMask(vec2 f, vec4 r, float aa) {
+          vec2 lo = smoothstep(r.xz - aa, r.xz + aa, f);
+          vec2 hi = 1.0 - smoothstep(r.yw - aa, r.yw + aa, f);
+          return lo.x * lo.y * hi.x * hi.y;
+        }`,
+      )
+      .replace(
+        "#include <map_fragment>",
+        `#include <map_fragment>
+        vec2 cellId = floor(vCell);
+        vec2 f = fract(vCell);
+        bool isWall = abs(vWN.y) < 0.5;
+        // Per-building seed from the tint colour, per-window seed from the cell.
+        float bSeed = wHash(vec2(dot(vColor.rgb, vec3(17.0, 31.0, 7.0)), 3.7));
+        float wSeed = wHash(cellId + bSeed * 91.0);
+        vec4 wr = uWin;
+        float ground = step(cellId.y, 0.5) * uStore;
+        if (ground > 0.5) wr = vec4(0.03, 0.97, 0.06, 0.78);
+        float aa = fwidth(vCell.x) * 1.2;
+        float winM = isWall ? rectMask(f, wr, aa) : 0.0;
+        float frameM = isWall ? rectMask(f, wr + vec4(-0.035, 0.035, -0.04, 0.04), aa) - winM : 0.0;
+        // Mullions split the glass.
+        float mull = 0.0;
+        if (uMull > 0.5 && winM > 0.0) {
+          float mx = abs(f.x - (wr.x + wr.y) * 0.5);
+          mull = 1.0 - smoothstep(0.008, 0.008 + aa, mx);
+          if (ground > 0.5) mull = max(mull, 1.0 - smoothstep(0.008, 0.008 + aa, abs(fract(f.x * 3.0) - 0.5) / 3.0));
+        }
+        // Glass: dark interior (some blinds/curtains), tinted.
+        float blinds = step(0.72, wSeed);
+        vec3 interior = mix(uGlass * (0.55 + 0.6 * wHash(cellId * 1.7 + 4.0)), vec3(0.55, 0.52, 0.46) * 0.5, blinds * 0.6);
+        // Storefront band: dark sign fascia above the glass.
+        float fascia = ground * step(wr.w + 0.02, f.y) * step(f.y, 0.93);
+        vec3 wallCol = diffuseColor.rgb;
+        vec3 col = mix(wallCol, uFrame, clamp(frameM + mull, 0.0, 1.0));
+        col = mix(col, interior, winM * (1.0 - mull));
+        col = mix(col, vec3(0.08, 0.09, 0.1), fascia);
+        // Grime: darker near the ground and under window sills.
+        float grime = (1.0 - smoothstep(0.0, 3.0, vWP.y)) * 0.25 + wFbm(vWP.xz * 0.3 + vWP.y * 0.2) * 0.12;
+        col *= 1.0 - grime * (1.0 - winM);
+        diffuseColor.rgb = col;
+        float glassM = winM * (1.0 - mull);`,
+      )
+      .replace(
+        "#include <color_fragment>",
+        `#if defined( USE_COLOR )
+          diffuseColor.rgb *= mix(vColor.rgb, vec3(1.0), glassM);
+        #endif`,
+      )
+      .replace(
+        "#include <roughnessmap_fragment>",
+        `#include <roughnessmap_fragment>
+        roughnessFactor = mix(roughnessFactor, 0.05, glassM);
+        roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.5, uWet);`,
+      )
+      .replace(
+        "#include <metalnessmap_fragment>",
+        `#include <metalnessmap_fragment>
+        metalnessFactor = glassM * uGlassMetal * (0.8 + 0.4 * wSeed);`,
+      )
+      .replace(
+        "#include <normal_fragment_maps>",
+        `#include <normal_fragment_maps>
+        normal = normalize(mix(normal, nonPerturbedNormal, clamp(glassM + frameM, 0.0, 1.0)));`,
+      )
+      .replace(
+        "#include <emissivemap_fragment>",
+        `float lit = step(1.0 - uLit, wHash(cellId * 3.1 + bSeed * 13.0)) * glassM;
+        float storeLit = ground * winM * 0.9 + fascia * step(0.5, wSeed) * 0.6;
+        vec3 warm = mix(vec3(1.0, 0.72, 0.42), vec3(0.75, 0.85, 1.0), step(0.75, wHash(cellId + 9.0)));
+        totalEmissiveRadiance = warm * (lit * (0.6 + 0.9 * wHash(cellId * 5.3)) + storeLit) * smoothstep(0.35, 0.85, uNight) * 2.2;`,
+      )
+      .replace(
+        "#include <aomap_fragment>",
+        `#ifdef USE_AOMAP
+          float ambientOcclusion = mix((texture2D(aoMap, vAoMapUv).r - 1.0) * aoMapIntensity + 1.0, 1.0, glassM);
+          reflectedLight.indirectDiffuse *= ambientOcclusion;
+        #endif`,
+      );
+  };
+  return tag(`facade-${style}`)(m) as THREE.MeshStandardMaterial;
+}
+
+// ------------------------------------------------------------------ roofs
+
+export function roofMaterial(flat: PbrSet, tiles: PbrSet): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({
+    map: flat.map,
+    normalMap: flat.normalMap,
+    roughnessMap: flat.arm,
+    roughness: 1,
+    metalness: 0,
+    vertexColors: true,
+  });
+  const u = { tTiles: { value: tiles.map }, nTiles: { value: tiles.normalMap }, aTiles: { value: tiles.arm } };
+  m.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, worldUniforms, u);
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vWP;\nvarying vec3 vWN;")
+      .replace(
+        "#include <uv_vertex>",
+        `#include <uv_vertex>
+        vWP = (modelMatrix * vec4(position, 1.0)).xyz;
+        vWN = normalize(mat3(modelMatrix) * normal);
+        // Flat roofs: world XZ. Pitched roofs: along the eaves × up the slope.
+        vec2 ruv = abs(vWN.y) > 0.97 ? vWP.xz / 4.0 : vec2(abs(vWN.x) > abs(vWN.z) ? vWP.z : vWP.x, vWP.y / max(0.3, length(vWN.xz)) ) / 2.2;
+        vMapUv = ruv; vNormalMapUv = ruv; vRoughnessMapUv = ruv;`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nuniform sampler2D tTiles; uniform sampler2D nTiles; uniform sampler2D aTiles; uniform float uWet;\nvarying vec3 vWP; varying vec3 vWN;")
+      .replace(
+        "#include <map_fragment>",
+        `float pitched = 1.0 - step(0.97, abs(vWN.y));
+        vec4 roofTex = mix(texture2D(map, vMapUv), texture2D(tTiles, vMapUv), pitched);
+        diffuseColor *= roofTex;`,
+      )
+      .replace(
+        "#include <color_fragment>",
+        `#if defined( USE_COLOR )
+          diffuseColor.rgb *= mix(vec3(1.0), vColor.rgb * 1.25, pitched);
+        #endif`,
+      )
+      .replace(
+        "#include <roughnessmap_fragment>",
+        `float roughnessFactor = mix(texture2D(roughnessMap, vRoughnessMapUv).g, texture2D(aTiles, vRoughnessMapUv).g, pitched);
+        roughnessFactor = mix(roughnessFactor, 0.15, uWet * 0.7);`,
+      )
+      .replace("vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;", "vec3 mapN = mix(texture2D(normalMap, vNormalMapUv).xyz, texture2D(nTiles, vNormalMapUv).xyz, pitched) * 2.0 - 1.0;");
+  };
+  return tag("roof")(m) as THREE.MeshStandardMaterial;
+}

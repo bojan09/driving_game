@@ -38,18 +38,9 @@ import {
   treeGeometry,
   umbrellaGeometry,
 } from "./props";
-import {
-  dirtTexture,
-  facadeTexture,
-  grassTexture,
-  detailTexture,
-  intersectionTexture,
-  plazaTexture,
-  ROAD_REPEAT,
-  roadTexture,
-  sandTexture,
-  sidewalkTexture,
-} from "./textures";
+import { intersectionTexture, ROAD_REPEAT, roadTexture } from "./textures";
+import type { GameAssets } from "../core/assets";
+import { facadeMaterial, groundMaterial, roofMaterial, terrainMaterial, worldUniforms, type FacadeStyle } from "./materials";
 
 type RAPIER = typeof RAPIER_NS;
 
@@ -73,7 +64,13 @@ const PROMENADE = { minX: X_LINES[X_LINES.length - 1] + ROAD_HALF, maxX: COAST_X
 const PIER = { z: -100, halfWidth: 7, minX: COAST_X, maxX: 530, deckY: CURB_HEIGHT };
 const JETTY = { z: 400, halfWidth: 4, minX: COAST_X, maxX: 470 };
 
-export function buildWorld(R: RAPIER, world: RAPIER_NS.World, quality: WorldQuality, onProgress?: (p: number) => void): WorldHandles {
+export function buildWorld(
+  R: RAPIER,
+  world: RAPIER_NS.World,
+  quality: WorldQuality,
+  assets: GameAssets,
+  onProgress?: (p: number) => void,
+): WorldHandles {
   const group = new THREE.Group();
   group.name = "world";
   const graph = buildRoadGraph();
@@ -96,41 +93,38 @@ export function buildWorld(R: RAPIER, world: RAPIER_NS.World, quality: WorldQual
   const A = quality.anisotropy;
 
   // ---------- Materials ----------
-  const roadTex = track(roadTexture(A));
-  const roadMat = track(new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.92, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
-  const interTex = track(intersectionTexture(A));
-  const interMat = track(new THREE.MeshStandardMaterial({ map: interTex, roughness: 0.92, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
-  const sidewalkTex = track(sidewalkTexture(A));
-  const sidewalkMat = track(new THREE.MeshStandardMaterial({ map: sidewalkTex, roughness: 0.95, vertexColors: true }));
-  const curbMat = track(new THREE.MeshStandardMaterial({ color: 0xa9a49a, roughness: 0.9 }));
-  const grassTex = track(grassTexture(A));
-  const grassMat = track(new THREE.MeshStandardMaterial({ map: grassTex, roughness: 1, vertexColors: true }));
-  const plazaTex = track(plazaTexture(A));
-  const plazaMat = track(new THREE.MeshStandardMaterial({ map: plazaTex, roughness: 0.95, vertexColors: true }));
-  const sandTex = track(sandTexture(A));
-  const dirtTex = track(dirtTexture(A));
-  const roofMat = track(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, vertexColors: true }));
+  // Photographic CC0 PBR sets (see public/assets/SOURCES.json); textures are
+  // owned by GameAssets, materials by this world.
+  const T = assets.textures;
+  const roadMarks = track(roadTexture(A, true));
+  const interMarks = track(intersectionTexture(A, true));
+  const roadMat = track(
+    groundMaterial(T.asphalt, { tile: 6, markings: roadMarks, variation: 0.22, polygonOffset: true, side: THREE.DoubleSide, wetResponse: 1.2 }),
+  );
+  const interMat = track(
+    groundMaterial(T.asphalt, { tile: 6, markings: interMarks, variation: 0.22, polygonOffset: true, side: THREE.DoubleSide, wetResponse: 1.2 }),
+  );
+  const sidewalkMat = track(groundMaterial(T.sidewalk, { tile: 3, variation: 0.12, tint: 0xf2efe9 }));
+  const promenadeMat = track(groundMaterial(T.promenade, { tile: 2.5, variation: 0.1 }));
+  const pierMat = track(groundMaterial(T.planks, { tile: 3, variation: 0.15, wetResponse: 0.8 }));
+  const jettyMat = track(groundMaterial(T.sidewalk, { tile: 4, variation: 0.2, tint: 0xd8d6d0 }));
+  const grassMat = track(groundMaterial(T.grass, { tile: 3, variation: 0.25, wetResponse: 0.3 }));
+  const plazaMat = track(groundMaterial(T.plaza, { tile: 3, variation: 0.12 }));
+  const roofMat = track(roofMaterial(T.roof, T.roof_tiles));
   const propMat = track(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }));
   const propMatDouble = track(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }));
   const lampHeadMat = track(new THREE.MeshStandardMaterial({ color: 0xf3f0e6, emissive: 0xffd9a0, emissiveIntensity: 0 }));
-  const facadeStyles = (["glass", "office", "residential", "warehouse"] as const).map((style) => {
-    const tex = facadeTexture(style, A);
-    track(tex.map);
-    track(tex.emissive);
-    return track(
-      new THREE.MeshStandardMaterial({
-        map: tex.map,
-        emissiveMap: tex.emissive,
-        emissive: 0xffffff,
-        emissiveIntensity: 0,
-        roughness: style === "glass" ? 0.25 : 0.8,
-        metalness: style === "glass" ? 0.35 : 0,
-        vertexColors: true,
-      }),
-    );
-  });
-  const [glassMat, officeMat, residentialMat, warehouseMat] = facadeStyles;
-  const windowMats = [glassMat, officeMat, residentialMat];
+  const BAY: Record<FacadeStyle, number> = { glass: 3.2, office: 4, residential: 4, house: 4.2, warehouse: 6 };
+  const FLOOR = 3.4;
+  const facadeMats: Record<FacadeStyle, THREE.MeshStandardMaterial> = {
+    glass: track(facadeMaterial("glass", T.facade_concrete, BAY.glass, FLOOR)),
+    office: track(facadeMaterial("office", T.facade_concrete, BAY.office, FLOOR)),
+    residential: track(facadeMaterial("residential", T.facade_plaster, BAY.residential, FLOOR)),
+    house: track(facadeMaterial("house", T.facade_paint, BAY.house, FLOOR)),
+    // Warehouses use one "floor" per building; the shader gets metres from uCell per material,
+    // so a fixed nominal height is used and the window band sits near the top of each wall.
+    warehouse: track(facadeMaterial("warehouse", T.metal_sheet, BAY.warehouse, 12)),
+  };
 
   const addMesh = (geo: THREE.BufferGeometry, mat: THREE.Material | THREE.Material[], opts: { cast?: boolean; receive?: boolean } = {}) => {
     track(geo);
@@ -144,20 +138,15 @@ export function buildWorld(R: RAPIER, world: RAPIER_NS.World, quality: WorldQual
   };
 
   // ---------- Terrain ----------
+  const terrainMat = track(terrainMaterial(T.grass, T.sand, T.rock, T.dirt));
   onProgress?.(0.1);
   {
     const cell = 20;
     const n = Math.round((TERRAIN_EXTENT * 2) / cell);
     const verts = n + 1;
     const positions = new Float32Array(verts * verts * 3);
-    const colors = new Float32Array(verts * verts * 3);
+    const splat = new Float32Array(verts * verts * 4);
     const uvs = new Float32Array(verts * verts * 2);
-    const c = new THREE.Color();
-    const grass = new THREE.Color(0x7fa356);
-    const dryGrass = new THREE.Color(0xa9a365);
-    const rock = new THREE.Color(0x8e8576);
-    const sand = new THREE.Color(0xe8d6a8);
-    const wetSand = new THREE.Color(0xb59e70);
     for (let j = 0; j < verts; j++) {
       for (let i = 0; i < verts; i++) {
         const x = -TERRAIN_EXTENT + i * cell;
@@ -166,10 +155,7 @@ export function buildWorld(R: RAPIER, world: RAPIER_NS.World, quality: WorldQual
         const k = j * verts + i;
         positions.set([x, h, z], k * 3);
         uvs.set([x / 8, z / 8], k * 2);
-        if (x >= COAST_X - 6) c.copy(h < WATER_LEVEL + 0.3 ? wetSand : sand);
-        else if (h > 45) c.copy(rock);
-        else c.copy(grass).lerp(dryGrass, Math.min(1, Math.max(0, (h - 10) / 30)));
-        colors.set([c.r, c.g, c.b], k * 3);
+        splat.set(terrainSplat(x, z, h), k * 4);
       }
     }
     const index: number[] = [];
@@ -188,13 +174,10 @@ export function buildWorld(R: RAPIER, world: RAPIER_NS.World, quality: WorldQual
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-    geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+    geo.setAttribute("splat", new THREE.BufferAttribute(splat, 4));
     geo.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
     geo.setIndex(index);
     geo.computeVertexNormals();
-    const terrainMat = track(new THREE.MeshStandardMaterial({ map: track(detailTexture(A)), vertexColors: true, roughness: 1 }));
-    // Use neutral detail: grass texture tinted by vertex colour reads well on sand and rock too.
-    terrainMat.color.setRGB(1.25, 1.2, 1.25);
     addMesh(geo, terrainMat);
     world.createCollider(R.ColliderDesc.trimesh(positions, new Uint32Array(index)).setFriction(0.9), fixed);
 
@@ -204,9 +187,7 @@ export function buildWorld(R: RAPIER, world: RAPIER_NS.World, quality: WorldQual
     const nz = Math.round((OFFROAD.maxZ - OFFROAD.minZ) / oc);
     const opos = new Float32Array((nx + 1) * (nz + 1) * 3);
     const ouv = new Float32Array((nx + 1) * (nz + 1) * 2);
-    const ocol = new Float32Array((nx + 1) * (nz + 1) * 3);
-    const dirt = new THREE.Color(0xc59a6a);
-    const dirtDark = new THREE.Color(0x9e7a52);
+    const osplat = new Float32Array((nx + 1) * (nz + 1) * 4);
     for (let j = 0; j <= nz; j++) {
       for (let i = 0; i <= nx; i++) {
         const x = OFFROAD.minX + i * oc;
@@ -215,10 +196,9 @@ export function buildWorld(R: RAPIER, world: RAPIER_NS.World, quality: WorldQual
         const k = j * (nx + 1) + i;
         opos.set([x, h, z], k * 3);
         ouv.set([x / 6, z / 6], k * 2);
-        c.copy(dirt).lerp(dirtDark, Math.min(1, h / 8));
         const edge = Math.min(x - OFFROAD.minX, OFFROAD.maxX - x, z - OFFROAD.minZ, OFFROAD.maxZ - z);
-        if (edge < 12) c.lerp(grass, 1 - edge / 12);
-        ocol.set([c.r, c.g, c.b], k * 3);
+        const g = edge < 12 ? 1 - edge / 12 : 0;
+        osplat.set([g, 0, (1 - g) * Math.min(0.35, h / 20), (1 - g) * (1 - Math.min(0.35, h / 20))], k * 4);
       }
     }
     const oidx: number[] = [];
@@ -234,14 +214,12 @@ export function buildWorld(R: RAPIER, world: RAPIER_NS.World, quality: WorldQual
     const ogeo = new THREE.BufferGeometry();
     ogeo.setAttribute("position", new THREE.BufferAttribute(opos, 3));
     ogeo.setAttribute("uv", new THREE.BufferAttribute(ouv, 2));
-    ogeo.setAttribute("color", new THREE.BufferAttribute(ocol, 3));
+    ogeo.setAttribute("splat", new THREE.BufferAttribute(osplat, 4));
     ogeo.setIndex(oidx);
     ogeo.computeVertexNormals();
-    addMesh(ogeo, track(new THREE.MeshStandardMaterial({ map: dirtTex, vertexColors: true, roughness: 1 })));
+    addMesh(ogeo, terrainMat);
     world.createCollider(R.ColliderDesc.trimesh(opos, new Uint32Array(oidx)).setFriction(0.8), fixed);
 
-    // Beach sand detail layer (visual only, sits on the terrain).
-    void sandTex;
   }
 
   // ---------- Roads ----------
@@ -319,7 +297,10 @@ export function buildWorld(R: RAPIER, world: RAPIER_NS.World, quality: WorldQual
       );
     }
     // Promenade along the coast + pier + jetty decks.
-    slabs.box(PROMENADE.minX, 0, Z_LINES[0] - 120, PROMENADE.maxX, CURB_HEIGHT, Z_LINES[Z_LINES.length - 1] + 120, {
+    const prom = new GeoBuilder();
+    const pier = new GeoBuilder();
+    const jetty = new GeoBuilder();
+    prom.box(PROMENADE.minX, 0, Z_LINES[0] - 120, PROMENADE.maxX, CURB_HEIGHT, Z_LINES[Z_LINES.length - 1] + 120, {
       uScale: 4,
       vScale: 4,
       topScale: 4,
@@ -327,28 +308,36 @@ export function buildWorld(R: RAPIER, world: RAPIER_NS.World, quality: WorldQual
       color: new THREE.Color(1.0, 0.95, 0.88),
     });
     cuboid(PROMENADE.minX, -0.5, Z_LINES[0] - 120, PROMENADE.maxX, CURB_HEIGHT, Z_LINES[Z_LINES.length - 1] + 120);
-    slabs.box(PIER.minX, -3, PIER.z - PIER.halfWidth, PIER.maxX, PIER.deckY, PIER.z + PIER.halfWidth, {
+    pier.box(PIER.minX, -3, PIER.z - PIER.halfWidth, PIER.maxX, PIER.deckY, PIER.z + PIER.halfWidth, {
       uScale: 4, vScale: 4, topScale: 3, topGroup: 0, color: new THREE.Color(0.85, 0.7, 0.55),
     });
     cuboid(PIER.minX, -3, PIER.z - PIER.halfWidth, PIER.maxX, PIER.deckY, PIER.z + PIER.halfWidth);
-    slabs.box(JETTY.minX, -3, JETTY.z - JETTY.halfWidth, JETTY.maxX, 0.6, JETTY.z + JETTY.halfWidth, {
+    jetty.box(JETTY.minX, -3, JETTY.z - JETTY.halfWidth, JETTY.maxX, 0.6, JETTY.z + JETTY.halfWidth, {
       uScale: 4, vScale: 4, topScale: 3, topGroup: 0, color: new THREE.Color(0.75, 0.74, 0.72),
     });
     cuboid(JETTY.minX, -3, JETTY.z - JETTY.halfWidth, JETTY.maxX, 0.6, JETTY.z + JETTY.halfWidth);
     addMesh(slabs.build(), sidewalkMat);
+    addMesh(prom.build(), promenadeMat);
+    addMesh(pier.build(), pierMat);
+    addMesh(jetty.build(), jettyMat);
     addMesh(lawns.build(), grassMat);
     addMesh(plazas.build(), plazaMat);
-    void curbMat;
   }
 
   // ---------- Buildings ----------
   onProgress?.(0.55);
   {
     // One builder per facade style; walls + roofs in two groups each.
-    const builders = { glass: new GeoBuilder(), office: new GeoBuilder(), residential: new GeoBuilder(), warehouse: new GeoBuilder() };
+    const builders: Record<FacadeStyle, GeoBuilder> = {
+      glass: new GeoBuilder(),
+      office: new GeoBuilder(),
+      residential: new GeoBuilder(),
+      house: new GeoBuilder(),
+      warehouse: new GeoBuilder(),
+    };
     const base = CURB_HEIGHT;
     const addBuilding = (
-      style: keyof typeof builders,
+      style: FacadeStyle,
       minX: number,
       minZ: number,
       maxX: number,
@@ -358,17 +347,25 @@ export function buildWorld(R: RAPIER, world: RAPIER_NS.World, quality: WorldQual
       roofTint: THREE.Color,
       gable = false,
     ) => {
-      const bay = style === "glass" ? 3.2 : style === "warehouse" ? 6 : 4;
-      const floor = style === "warehouse" ? height : 3.4;
+      const bay = BAY[style];
+      const floor = style === "warehouse" ? height : FLOOR;
+      // Snap the height to whole floors so the top row of windows is never cut.
+      if (style !== "warehouse") height = Math.max(1, Math.round(height / floor)) * floor + 0.6;
       const gb = builders[style];
       gb.box(minX, base, minZ, maxX, base + height, maxZ, { uScale: bay * 4, vScale: floor * 4, topScale: 10, topGroup: 1, color: tint });
-      if (gable) gb.gableRoof(minX, minZ, maxX, maxZ, base + height, Math.min(maxX - minX, maxZ - minZ) * 0.35, roofTint);
+      if (gable)
+        gb.gableRoof(minX, minZ, maxX, maxZ, base + height, Math.min(maxX - minX, maxZ - minZ) * 0.35, roofTint, {
+          color: tint,
+          uScale: bay * 4,
+          vScale: floor * 4,
+          y0: base,
+        });
       else if (style === "glass" && height > 40) {
         // Crown: smaller box on top for a more interesting skyline.
         const ix = (maxX - minX) * 0.2;
         const iz = (maxZ - minZ) * 0.2;
-        gb.box(minX + ix, base + height, minZ + iz, maxX - ix, base + height + Math.min(10, height * 0.12), maxZ - iz, {
-          uScale: bay * 4, vScale: floor * 4, topScale: 10, topGroup: 1, color: tint,
+        gb.box(minX + ix, base + height, minZ + iz, maxX - ix, base + height + 2 * floor, maxZ - iz, {
+          uScale: bay * 4, vScale: floor * 4, topScale: 10, topGroup: 1, color: tint, vOffset: height / (floor * 4),
         });
       }
       cuboid(minX, 0, minZ, maxX, base + height, maxZ, 0.6);
@@ -431,10 +428,10 @@ export function buildWorld(R: RAPIER, world: RAPIER_NS.World, quality: WorldQual
             const h = r.range(5.5, 7.5);
             if (along === "x") {
               const zc = (fixedMin + fixedMax) / 2;
-              addBuilding("residential", p + o, zc - d / 2, p + o + w, zc + d / 2, h, houseTint(), r.pick(roofColors), true);
+              addBuilding("house", p + o, zc - d / 2, p + o + w, zc + d / 2, h, houseTint(), r.pick(roofColors), true);
             } else {
               const xc = (fixedMin + fixedMax) / 2;
-              addBuilding("residential", xc - d / 2, p + o, xc + d / 2, p + o + w, h, houseTint(), r.pick(roofColors), true);
+              addBuilding("house", xc - d / 2, p + o, xc + d / 2, p + o + w, h, houseTint(), r.pick(roofColors), true);
             }
           }
         };
@@ -445,10 +442,9 @@ export function buildWorld(R: RAPIER, world: RAPIER_NS.World, quality: WorldQual
       }
     }
     // Landmark: Home Garage building next to the promenade marker is part of the waterfront block.
-    const styleMat = { glass: glassMat, office: officeMat, residential: residentialMat, warehouse: warehouseMat };
-    for (const [style, gb] of Object.entries(builders) as [keyof typeof builders, GeoBuilder][]) {
+    for (const [style, gb] of Object.entries(builders) as [FacadeStyle, GeoBuilder][]) {
       if (gb.isEmpty) continue;
-      addMesh(gb.build(), [styleMat[style], roofMat], { cast: true });
+      addMesh(gb.build(), [facadeMats[style], roofMat], { cast: true });
     }
   }
 
@@ -730,74 +726,21 @@ export function buildWorld(R: RAPIER, world: RAPIER_NS.World, quality: WorldQual
       lampMat.emissiveIntensity = 0.3 + night * 4;
     });
 
-    // Distant mountain range (no collision; beyond the playable hills).
-    const mountains = new THREE.Group();
-    const mr = createRng(2024);
-    const mGeoParts: THREE.BufferGeometry[] = [];
-    const placeMountain = (x: number, z: number, h: number, r: number) => {
-      const g = new THREE.ConeGeometry(r, h, 11, 6);
-      const pos = g.getAttribute("position") as THREE.BufferAttribute;
-      const cols = new Float32Array(pos.count * 3);
-      for (let i = 0; i < pos.count; i++) {
-        const py = pos.getY(i);
-        const k = (py + h / 2) / h;
-        if (k > 0.02 && k < 0.98) {
-          pos.setX(i, pos.getX(i) * mr.range(0.85, 1.15));
-          pos.setZ(i, pos.getZ(i) * mr.range(0.85, 1.15));
-          pos.setY(i, py + mr.range(-0.05, 0.05) * h);
-        }
-        const snow = k > 0.8;
-        const c = snow ? new THREE.Color(0.95, 0.96, 1) : new THREE.Color(0.24, 0.34, 0.26).lerp(new THREE.Color(0.46, 0.43, 0.4), k);
-        cols.set([c.r, c.g, c.b], i * 3);
-      }
-      g.setAttribute("color", new THREE.BufferAttribute(cols, 3));
-      g.deleteAttribute("uv");
-      g.computeVertexNormals();
-      g.translate(x, h / 2 - 20, z);
-      mGeoParts.push(g);
-    };
-    for (let i = 0; i < 26; i++) {
-      // Arc from north through west to south (not over the sea).
-      const a = Math.PI * 0.45 + (i / 25) * Math.PI * 1.1;
-      const dist = mr.range(1900, 2500);
-      placeMountain(Math.cos(a) * dist - 200, Math.sin(a) * dist * -1, mr.range(280, 620), mr.range(300, 520));
-    }
-    // A snowy headland visible across the bay to the north-east (as seen from the boardwalk).
-    placeMountain(1300, -2100, 650, 520);
-    placeMountain(1700, -1900, 480, 420);
-    const mGeo = mergeAll(mGeoParts);
-    track(mGeo);
-    const mMat = track(
-      new THREE.MeshLambertMaterial({ vertexColors: true, fog: false }),
-    );
-    const hazeUniform = { value: new THREE.Color(0.75, 0.84, 0.92) };
-    const hazeAmount = { value: 0.32 };
-    mMat.onBeforeCompile = (shader) => {
-      shader.uniforms.uHaze = hazeUniform;
-      shader.uniforms.uHazeAmt = hazeAmount;
-      shader.fragmentShader = shader.fragmentShader
-        .replace("void main() {", "uniform vec3 uHaze; uniform float uHazeAmt;\nvoid main() {")
-        .replace("#include <opaque_fragment>", "outgoingLight = mix(outgoingLight, uHaze, uHazeAmt);\n#include <opaque_fragment>");
-    };
-    const mMesh = new THREE.Mesh(mGeo, mMat);
-    mountains.add(mMesh);
-    group.add(mountains);
-    animators.push(() => {
-      const fog = (group.parent as THREE.Scene | null)?.fog as THREE.FogExp2 | undefined;
-      if (fog) {
-        hazeUniform.value.copy(fog.color);
-        hazeAmount.value = Math.min(0.85, 0.35 + fog.density * 120);
-      }
-    });
+    // Distant mountain range: a ridged-noise heightfield ring around the
+    // playable area (no collision), shaded with the same splat terrain
+    // material so it picks up IBL, shadows-free sun and distance fog haze.
+    const mRingGeo = mountainRing();
+    track(mRingGeo);
+    const mMesh = new THREE.Mesh(mRingGeo, terrainMat);
+    mMesh.matrixAutoUpdate = false;
+    mMesh.receiveShadow = false;
+    group.add(mMesh);
   }
 
   // Window lights at night; roads get glossier in the rain.
   animators.push((_dt, night, wet) => {
-    for (const m of windowMats) m.emissiveIntensity = night > 0.25 ? night * 1.6 : 0;
-    roadMat.roughness = 0.92 - wet * 0.6;
-    interMat.roughness = roadMat.roughness;
-    roadMat.color.setScalar(1 - wet * 0.3);
-    interMat.color.copy(roadMat.color);
+    worldUniforms.uNight.value = night;
+    worldUniforms.uWet.value = wet;
   });
 
   onProgress?.(1);
@@ -840,24 +783,126 @@ function nearestAxisDir(graph: RoadGraph, x: number, z: number) {
   return best;
 }
 
-function mergeAll(parts: THREE.BufferGeometry[]) {
-  const nonIndexed = parts.map((p) => (p.index ? p.toNonIndexed() : p));
-  let count = 0;
-  for (const p of nonIndexed) count += p.getAttribute("position").count;
-  const pos = new Float32Array(count * 3);
-  const nor = new Float32Array(count * 3);
-  const col = new Float32Array(count * 3);
-  let o = 0;
-  for (const p of nonIndexed) {
-    pos.set(p.getAttribute("position").array as Float32Array, o * 3);
-    nor.set(p.getAttribute("normal").array as Float32Array, o * 3);
-    col.set(p.getAttribute("color").array as Float32Array, o * 3);
-    o += p.getAttribute("position").count;
+/** Terrain layer weights (grass, sand, rock, dirt) from position, height and slope. */
+function terrainSplat(x: number, z: number, h: number): [number, number, number, number] {
+  const e = 6;
+  const slope = Math.hypot(terrainHeight(x + e, z) - terrainHeight(x - e, z), terrainHeight(x, z + e) - terrainHeight(x, z - e)) / (2 * e);
+  const ss = (a: number, b: number, v: number) => {
+    const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
+    return t * t * (3 - 2 * t);
+  };
+  const sand = ss(COAST_X - 14, COAST_X - 2, x);
+  const rock = (1 - sand) * Math.max(ss(0.45, 0.85, slope), ss(38, 60, h));
+  // Dry, worn patches on the hills, from cheap trig "noise".
+  const n = 0.5 + 0.25 * Math.sin(x * 0.021 + Math.sin(z * 0.013) * 2) + 0.25 * Math.sin(z * 0.017 - x * 0.006);
+  const dirt = (1 - sand) * (1 - rock) * ss(0.62, 0.85, n) * ss(4, 14, h) * 0.8;
+  const grass = Math.max(0, 1 - sand - rock - dirt);
+  void WATER_LEVEL;
+  return [grass, sand, rock, dirt];
+}
+
+// ---------- Distant mountains ----------
+
+function hash2(i: number, j: number) {
+  const h = Math.sin(i * 127.1 + j * 311.7) * 43758.5453;
+  return h - Math.floor(h);
+}
+function valueNoise(x: number, z: number) {
+  const i = Math.floor(x);
+  const j = Math.floor(z);
+  const fx = x - i;
+  const fz = z - j;
+  const ux = fx * fx * (3 - 2 * fx);
+  const uz = fz * fz * (3 - 2 * fz);
+  const a = hash2(i, j);
+  const b = hash2(i + 1, j);
+  const c = hash2(i, j + 1);
+  const d = hash2(i + 1, j + 1);
+  return a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz;
+}
+/** Ridged multifractal, 0..~1. */
+function ridged(x: number, z: number) {
+  let sum = 0;
+  let amp = 0.55;
+  let freq = 1;
+  let prev = 1;
+  for (let o = 0; o < 6; o++) {
+    let n = 1 - Math.abs(valueNoise(x * freq, z * freq) * 2 - 1);
+    n *= n;
+    sum += n * amp * prev;
+    prev = Math.min(1, n * 1.6);
+    freq *= 2.03;
+    amp *= 0.5;
+  }
+  return sum;
+}
+export function mountainHeight(x: number, z: number) {
+  const ss = (a: number, b: number, v: number) => {
+    const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
+    return t * t * (3 - 2 * t);
+  };
+  const r = Math.hypot(x, z);
+  const land = (1 - ss(150, 800, x)) * ss(1350, 2300, r);
+  const headland = Math.exp(-((x - 1500) ** 2 + (z + 2300) ** 2) / 800 ** 2) * ss(1500, 2000, r);
+  const env = Math.max(land, headland);
+  const h = env * (120 + 720 * ridged(x / 1500 + 3.1, z / 1500 - 1.7) * (0.55 + 0.45 * ss(1800, 2900, r)));
+  return h - (1 - env) * 30;
+}
+
+function mountainRing(): THREE.BufferGeometry {
+  const rIn = 1300;
+  const rOut = 3100;
+  const nr = 70;
+  const na = 420;
+  const verts = (nr + 1) * na;
+  const pos = new Float32Array(verts * 3);
+  const uv = new Float32Array(verts * 2);
+  const splat = new Float32Array(verts * 4);
+  const heights = new Float32Array(verts);
+  for (let j = 0; j <= nr; j++) {
+    // Denser rings near the inside, where detail is visible.
+    const t = j / nr;
+    const r = rIn + (rOut - rIn) * t * t * 0.4 + (rOut - rIn) * t * 0.6;
+    for (let i = 0; i < na; i++) {
+      const a = (i / na) * Math.PI * 2;
+      const x = Math.cos(a) * r;
+      const z = Math.sin(a) * r;
+      const k = j * na + i;
+      const h = mountainHeight(x, z);
+      heights[k] = h;
+      pos.set([x, h, z], k * 3);
+      uv.set([x / 8, z / 8], k * 2);
+    }
+  }
+  for (let j = 0; j <= nr; j++) {
+    for (let i = 0; i < na; i++) {
+      const k = j * na + i;
+      const x = pos[k * 3];
+      const z = pos[k * 3 + 2];
+      const h = heights[k];
+      const e = 25;
+      const slope = Math.hypot(mountainHeight(x + e, z) - mountainHeight(x - e, z), mountainHeight(x, z + e) - mountainHeight(x, z - e)) / (2 * e);
+      const rock = Math.min(1, Math.max(0, (slope - 0.35) / 0.4) + Math.max(0, (h - 450) / 250));
+      const dirt = (1 - rock) * Math.min(1, Math.max(0, (slope - 0.2) / 0.3)) * 0.6;
+      splat.set([Math.max(0, 1 - rock - dirt), 0, rock, dirt], k * 4);
+    }
+  }
+  const index: number[] = [];
+  for (let j = 0; j < nr; j++) {
+    for (let i = 0; i < na; i++) {
+      const a = j * na + i;
+      const b = j * na + ((i + 1) % na);
+      const c = a + na;
+      const d = b + na;
+      index.push(a, b, c, b, d, c);
+    }
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-  g.setAttribute("normal", new THREE.BufferAttribute(nor, 3));
-  g.setAttribute("color", new THREE.BufferAttribute(col, 3));
+  g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+  g.setAttribute("splat", new THREE.BufferAttribute(splat, 4));
+  g.setIndex(index);
+  g.computeVertexNormals();
   g.computeBoundingSphere();
   return g;
 }

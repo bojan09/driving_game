@@ -1,0 +1,117 @@
+{
+ "crop": 0.56,
+ "skies": [
+  {
+   "key": "night",
+   "hour": 0.0,
+   "horizon": [
+    0.721,
+    0.7714,
+    0.819
+   ],
+   "sunAzimuth": 3.7675,
+   "sunElevation": 0.3068,
+   "sunStrength": 32815.4,
+   "source": [
+    "kloppenheim_02_puresky",
+    "kloppenheim_02"
+   ]
+  },
+  {
+   "key": "dawn",
+   "hour": 6.2,
+   "horizon": [
+    0.6162,
+    0.6033,
+    0.6271
+   ],
+   "sunAzimuth": 3.7429,
+   "sunElevation": 0.1595,
+   "sunStrength": 18.5,
+   "source": [
+    "qwantani_dawn_puresky",
+    "qwantani_dawn"
+   ]
+  },
+  {
+   "key": "morning",
+   "hour": 9.0,
+   "horizon": [
+    0.717,
+    0.7246,
+    0.7419
+   ],
+   "sunAzimuth": 3.7675,
+   "sunElevation": 0.6995,
+   "sunStrength": 118032.6,
+   "source": [
+    "qwantani_mid_morning_puresky",
+    "qwantani_mid_morning"
+   ]
+  },
+  {
+   "key": "noon",
+   "hour": 13.0,
+   "horizon": [
+    0.5982,
+    0.6164,
+    0.6741
+   ],
+   "sunAzimuth": 3.7675,
+   "sunElevation": 0.8468,
+   "sunStrength": 37859.4,
+   "source": [
+    "kloofendal_48d_partly_cloudy_puresky",
+    "kloofendal_48d_partly_cloudy"
+   ]
+  },
+  {
+   "key": "afternoon",
+   "hour": 16.3,
+   "horizon": [
+    0.7342,
+    0.7274,
+    0.7117
+   ],
+   "sunAzimuth": 3.7675,
+   "sunElevation": 0.3313,
+   "sunStrength": 72002.5,
+   "source": [
+    "qwantani_late_afternoon_puresky",
+    "qwantani_late_afternoon"
+   ]
+  },
+  {
+   "key": "dusk",
+   "hour": 18.8,
+   "horizon": [
+    0.5326,
+    0.4713,
+    0.5424
+   ],
+   "sunAzimuth": 3.792,
+   "sunElevation": 0.2086,
+   "sunStrength": 11.9,
+   "source": [
+    "qwantani_dusk_2_puresky",
+    "qwantani_dusk_2"
+   ]
+  },
+  {
+   "key": "overcast",
+   "hour": -1.0,
+   "horizon": [
+    0.4758,
+    0.4876,
+    0.5157
+   ],
+   "sunAzimuth": 3.6693,
+   "sunElevation": 0.405,
+   "sunStrength": 10.2,
+   "source": [
+    "kloofendal_overcast_puresky",
+    "kloofendal_overcast"
+   ]
+  }
+ ]
+}

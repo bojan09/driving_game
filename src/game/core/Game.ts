@@ -29,6 +29,8 @@ import { levelFromXp, levelUpBonus } from "../progression";
 import { newSave, type Appearance, type SaveData, type Settings } from "../save/schema";
 import { loadSave, requestPersistence, writeSave } from "../save/storage";
 import { clamp } from "../util/math";
+import { loadAssets, type GameAssets } from "./assets";
+import { PostFX } from "../render/PostFX";
 
 const STEP = 1 / 60;
 const BOOST_DRAIN = 0.28; // per second
@@ -50,6 +52,8 @@ export class Game {
   readonly input = new Input();
   readonly audio = new AudioEngine();
   private renderer!: THREE.WebGLRenderer;
+  private post!: PostFX;
+  private assets!: GameAssets;
   private scene = new THREE.Scene();
   private world!: RAPIER.World;
   private env!: Environment;
@@ -133,15 +137,21 @@ export class Game {
     this.rig.driveMode = this.saveData.settings.camera;
     this.rig.invertY = this.saveData.settings.invertCameraY;
     this.rig.camera.far = this.quality.viewDistance;
+    this.post = new PostFX(this.renderer, this.scene, this.rig.camera);
+    this.post.setLevel(this.quality.post);
     this.resize();
 
-    step(0.18, "Painting the sky");
-    this.env = new Environment(this.scene, this.renderer, { shadows: this.quality.shadows, shadowMapSize: this.quality.shadowMapSize, rainDrops: this.quality.rainDrops }, this.saveData.timeOfDay);
+    step(0.14, "Loading textures");
+    this.assets = await loadAssets(this.quality.anisotropy, (p) => step(0.14 + p * 0.12, "Loading textures"));
+    if (this.disposed) return;
+
+    step(0.26, "Painting the sky");
+    this.env = new Environment(this.scene, this.renderer, this.assets, { shadows: this.quality.shadows, shadowMapSize: this.quality.shadowMapSize, rainDrops: this.quality.rainDrops }, this.saveData.timeOfDay);
 
     step(0.25, "Building Solenne Bay");
     await nextFrame();
     if (this.disposed) return;
-    this.map = buildWorld(RAPIER, this.world, { anisotropy: this.quality.anisotropy, shadows: this.quality.shadows, propDensity: this.quality.propDensity }, (p) =>
+    this.map = buildWorld(RAPIER, this.world, { anisotropy: this.quality.anisotropy, shadows: this.quality.shadows, propDensity: this.quality.propDensity }, this.assets, (p) =>
       this.store.set({ loading: { progress: 0.25 + p * 0.45, label: "Building Solenne Bay" } }),
     );
     this.scene.add(this.map.group);
@@ -282,11 +292,16 @@ export class Game {
     const h = Math.max(1, parent.clientHeight);
     this.renderer.setSize(w, h, false);
     this.rig.resize(w / h);
+    this.post?.setSize(w, h);
   }
 
   private applyPixelRatio() {
     const dpr = Math.min(window.devicePixelRatio || 1, this.quality.maxPixelRatio);
     this.renderer.setPixelRatio(dpr * this.renderScale);
+    if (this.canvas) {
+      const parent = this.canvas.parentElement ?? this.canvas;
+      this.post?.setSize(Math.max(1, parent.clientWidth), Math.max(1, parent.clientHeight));
+    }
   }
 
   // ---------------------------------------------------------------- main loop
@@ -401,7 +416,8 @@ export class Game {
       this.rig.updateFoot(dt, this.player.model.root.position, this.player.collider);
     }
 
-    this.renderer.render(this.scene, this.rig.camera);
+    this.post.setNight(this.env.nightFactor);
+    this.post.render(dt);
 
     if (playing) {
       this.promptTimer -= dt;
@@ -826,6 +842,7 @@ export class Game {
       // Live-applicable parts of a quality change; densities apply on next launch.
       this.quality = QUALITY[s.quality];
       this.renderer.shadowMap.enabled = this.quality.shadows;
+      this.post.setLevel(this.quality.post);
       this.env.setShadows(this.quality.shadows, this.quality.shadowMapSize);
       this.rig.camera.far = this.quality.viewDistance;
       this.rig.camera.updateProjectionMatrix();
@@ -928,6 +945,7 @@ export class Game {
     if (this.tornDown) return;
     this.tornDown = true;
     this.renderer?.setAnimationLoop(null);
+    this.post?.dispose();
     document.removeEventListener("visibilitychange", this.onVisibility);
     window.removeEventListener("pagehide", this.onVisibility);
     this.resizeObserver?.disconnect();
@@ -942,6 +960,7 @@ export class Game {
     this.carMats?.dispose();
     this.env?.dispose();
     this.map?.dispose();
+    this.assets?.dispose();
     this.renderer?.dispose();
     this.world?.free();
   }

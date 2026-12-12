@@ -51,7 +51,7 @@ export class GeoBuilder {
     maxX: number,
     maxY: number,
     maxZ: number,
-    opts: { uScale?: number; vScale?: number; topScale?: number; topGroup?: 0 | 1; color?: THREE.Color; bottom?: boolean; sides?: boolean } = {},
+    opts: { uScale?: number; vScale?: number; topScale?: number; topGroup?: 0 | 1; color?: THREE.Color; bottom?: boolean; sides?: boolean; vOffset?: number } = {},
   ) {
     const us = opts.uScale ?? 1;
     const vs = opts.vScale ?? 1;
@@ -62,15 +62,17 @@ export class GeoBuilder {
     const d = maxZ - minZ;
     const h = maxY - minY;
     const V = (x: number, y: number, z: number) => ({ x, y, z });
+    const v0 = opts.vOffset ?? 0;
+    const v1 = v0 + h / vs;
     if (opts.sides !== false) {
       // +z face
-      this.quad(0, V(minX, minY, maxZ), V(maxX, minY, maxZ), V(maxX, maxY, maxZ), V(minX, maxY, maxZ), [0, 0, w / us, 0, w / us, h / vs, 0, h / vs], color);
+      this.quad(0, V(minX, minY, maxZ), V(maxX, minY, maxZ), V(maxX, maxY, maxZ), V(minX, maxY, maxZ), [0, v0, w / us, v0, w / us, v1, 0, v1], color);
       // -z face
-      this.quad(0, V(maxX, minY, minZ), V(minX, minY, minZ), V(minX, maxY, minZ), V(maxX, maxY, minZ), [0, 0, w / us, 0, w / us, h / vs, 0, h / vs], color);
+      this.quad(0, V(maxX, minY, minZ), V(minX, minY, minZ), V(minX, maxY, minZ), V(maxX, maxY, minZ), [0, v0, w / us, v0, w / us, v1, 0, v1], color);
       // +x face
-      this.quad(0, V(maxX, minY, maxZ), V(maxX, minY, minZ), V(maxX, maxY, minZ), V(maxX, maxY, maxZ), [0, 0, d / us, 0, d / us, h / vs, 0, h / vs], color);
+      this.quad(0, V(maxX, minY, maxZ), V(maxX, minY, minZ), V(maxX, maxY, minZ), V(maxX, maxY, maxZ), [0, v0, d / us, v0, d / us, v1, 0, v1], color);
       // -x face
-      this.quad(0, V(minX, minY, minZ), V(minX, minY, maxZ), V(minX, maxY, maxZ), V(minX, maxY, minZ), [0, 0, d / us, 0, d / us, h / vs, 0, h / vs], color);
+      this.quad(0, V(minX, minY, minZ), V(minX, minY, maxZ), V(minX, maxY, maxZ), V(minX, maxY, minZ), [0, v0, d / us, v0, d / us, v1, 0, v1], color);
     }
     // top
     this.quad(tg, V(minX, maxY, maxZ), V(maxX, maxY, maxZ), V(maxX, maxY, minZ), V(minX, maxY, minZ), [minX / ts, maxZ / ts, maxX / ts, maxZ / ts, maxX / ts, minZ / ts, minX / ts, minZ / ts], color);
@@ -80,7 +82,20 @@ export class GeoBuilder {
   }
 
   /** Pitched (gable) roof over a box footprint, ridge along the longer axis. */
-  gableRoof(minX: number, minZ: number, maxX: number, maxZ: number, y: number, height: number, color: THREE.Color) {
+  gableRoof(
+    minX: number,
+    minZ: number,
+    maxX: number,
+    maxZ: number,
+    y: number,
+    height: number,
+    color: THREE.Color,
+    wall?: { color: THREE.Color; uScale: number; vScale: number; y0: number },
+  ) {
+    const wc = wall?.color ?? WHITE;
+    // Gable-end UVs continue the wall's UV layout (metres / scale) when given.
+    const gu = (a: number) => (wall ? a / wall.uScale : 0);
+    const gv = (yy: number) => (wall ? (yy - wall.y0) / wall.vScale : 0);
     const alongX = maxX - minX >= maxZ - minZ;
     const o = 0.4; // overhang
     const x0 = minX - o, x1 = maxX + o, z0 = minZ - o, z1 = maxZ + o;
@@ -91,14 +106,18 @@ export class GeoBuilder {
       this.quad(1, V(x0, y, z1), V(x1, y, z1), V(x1, top, zm), V(x0, top, zm), [0, 0, 1, 0, 1, 1, 0, 1], color);
       this.quad(1, V(x1, y, z0), V(x0, y, z0), V(x0, top, zm), V(x1, top, zm), [0, 0, 1, 0, 1, 1, 0, 1], color);
       // gable ends (triangles as degenerate quads)
-      this.quad(0, V(minX, y, minZ), V(minX, y, maxZ), V(minX, top, zm), V(minX, top, zm), [0, 0, 1, 0, 0.5, 0.6, 0.5, 0.6], WHITE);
-      this.quad(0, V(maxX, y, maxZ), V(maxX, y, minZ), V(maxX, top, zm), V(maxX, top, zm), [0, 0, 1, 0, 0.5, 0.6, 0.5, 0.6], WHITE);
+      const d = maxZ - minZ;
+      const ge: [number, number, number, number, number, number, number, number] = wall ? [0, gv(y), gu(d), gv(y), gu(d / 2), gv(top), gu(d / 2), gv(top)] : [0, 0, 1, 0, 0.5, 0.6, 0.5, 0.6];
+      this.quad(0, V(minX, y, minZ), V(minX, y, maxZ), V(minX, top, zm), V(minX, top, zm), ge, wc);
+      this.quad(0, V(maxX, y, maxZ), V(maxX, y, minZ), V(maxX, top, zm), V(maxX, top, zm), ge, wc);
     } else {
       const xm = (minX + maxX) / 2;
       this.quad(1, V(x1, y, z1), V(x1, y, z0), V(xm, top, z0), V(xm, top, z1), [0, 0, 1, 0, 1, 1, 0, 1], color);
       this.quad(1, V(x0, y, z0), V(x0, y, z1), V(xm, top, z1), V(xm, top, z0), [0, 0, 1, 0, 1, 1, 0, 1], color);
-      this.quad(0, V(maxX, y, minZ), V(minX, y, minZ), V(xm, top, minZ), V(xm, top, minZ), [0, 0, 1, 0, 0.5, 0.6, 0.5, 0.6], WHITE);
-      this.quad(0, V(minX, y, maxZ), V(maxX, y, maxZ), V(xm, top, maxZ), V(xm, top, maxZ), [0, 0, 1, 0, 0.5, 0.6, 0.5, 0.6], WHITE);
+      const w = maxX - minX;
+      const ge: [number, number, number, number, number, number, number, number] = wall ? [0, gv(y), gu(w), gv(y), gu(w / 2), gv(top), gu(w / 2), gv(top)] : [0, 0, 1, 0, 0.5, 0.6, 0.5, 0.6];
+      this.quad(0, V(maxX, y, minZ), V(minX, y, minZ), V(xm, top, minZ), V(xm, top, minZ), ge, wc);
+      this.quad(0, V(minX, y, maxZ), V(maxX, y, maxZ), V(xm, top, maxZ), V(xm, top, maxZ), ge, wc);
     }
   }
 

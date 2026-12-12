@@ -1,0 +1,50 @@
+{
+ "license": "CC0 1.0 (public domain) \u2014 https://polyhaven.com/license",
+ "textures": {
+  "asphalt": "https://polyhaven.com/a/asphalt_02",
+  "sidewalk": "https://polyhaven.com/a/concrete_pavement_02",
+  "promenade": "https://polyhaven.com/a/herringbone_pavement",
+  "plaza": "https://polyhaven.com/a/concrete_pavers",
+  "grass": "https://polyhaven.com/a/grass_ground",
+  "sand": "https://polyhaven.com/a/coast_sand_01",
+  "dirt": "https://polyhaven.com/a/dry_ground_rocks",
+  "rock": "https://polyhaven.com/a/rock_face",
+  "facade_concrete": "https://polyhaven.com/a/concrete_wall_004",
+  "facade_plaster": "https://polyhaven.com/a/white_plaster_02",
+  "roof": "https://polyhaven.com/a/rough_concrete",
+  "planks": "https://polyhaven.com/a/wood_planks_grey",
+  "roof_tiles": "https://polyhaven.com/a/clay_roof_tiles_02",
+  "metal_sheet": "https://polyhaven.com/a/box_profile_metal_sheet",
+  "facade_paint": "https://polyhaven.com/a/painted_plaster_wall"
+ },
+ "skies": {
+  "night": [
+   "https://polyhaven.com/a/kloppenheim_02_puresky",
+   "https://polyhaven.com/a/kloppenheim_02"
+  ],
+  "dawn": [
+   "https://polyhaven.com/a/qwantani_dawn_puresky",
+   "https://polyhaven.com/a/qwantani_dawn"
+  ],
+  "morning": [
+   "https://polyhaven.com/a/qwantani_mid_morning_puresky",
+   "https://polyhaven.com/a/qwantani_mid_morning"
+  ],
+  "noon": [
+   "https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky",
+   "https://polyhaven.com/a/kloofendal_48d_partly_cloudy"
+  ],
+  "afternoon": [
+   "https://polyhaven.com/a/qwantani_late_afternoon_puresky",
+   "https://polyhaven.com/a/qwantani_late_afternoon"
+  ],
+  "dusk": [
+   "https://polyhaven.com/a/qwantani_dusk_2_puresky",
+   "https://polyhaven.com/a/qwantani_dusk_2"
+  ],
+  "overcast": [
+   "https://polyhaven.com/a/kloofendal_overcast_puresky",
+   "https://polyhaven.com/a/kloofendal_overcast"
+  ]
+ }
+}

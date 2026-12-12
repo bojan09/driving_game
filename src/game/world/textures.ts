@@ -40,16 +40,22 @@ function speckle(ctx: CanvasRenderingContext2D, w: number, h: number, seed: numb
 
 /** Road texture across the full road width (U) and ROAD_REPEAT metres along (V). */
 export const ROAD_REPEAT = 12;
-export function roadTexture(aniso: number) {
+/**
+ * With `marksOnly`, the texture is transparent except for paint and tyre wear
+ * (alpha), to be layered over a photographic asphalt material.
+ */
+export function roadTexture(aniso: number, marksOnly = false) {
   const W = 512;
-  const H = 512;
+  const H = 1024;
   const { c, ctx } = canvas(W, H);
-  ctx.fillStyle = "#3a3d42";
-  ctx.fillRect(0, 0, W, H);
-  speckle(ctx, W, H, 11, 9000, ["#2a2c30", "#55585e", "#1f2124", "#6a6d72"], 3);
+  if (!marksOnly) {
+    ctx.fillStyle = "#3a3d42";
+    ctx.fillRect(0, 0, W, H);
+    speckle(ctx, W, H, 11, 9000, ["#2a2c30", "#55585e", "#1f2124", "#6a6d72"], 3);
+  }
   // Subtle tyre wear in each lane.
   const px = (m: number) => ((m + ROAD_HALF) / ROAD_WIDTH) * W;
-  ctx.globalAlpha = 0.08;
+  ctx.globalAlpha = marksOnly ? 0.16 : 0.08;
   ctx.fillStyle = "#15171a";
   for (const side of [-1, 1]) for (const lane of LANE_OFFSETS) {
     for (const w of [-0.8, 0.8]) ctx.fillRect(px(side * lane + w) - 8, 0, 16, H);
@@ -75,16 +81,32 @@ export function roadTexture(aniso: number) {
   line(divider, 0.14, "#e9e9e6", [3, 3]);
   line(-ROAD_HALF + 0.45, 0.16, "#e9e9e6");
   line(ROAD_HALF - 0.45, 0.16, "#e9e9e6");
+  if (marksOnly) wearPaint(ctx, W, H, 31);
   return toTexture(c, { aniso });
 }
 
+/** Knock random holes into paint so markings look worn. */
+function wearPaint(ctx: CanvasRenderingContext2D, w: number, h: number, seed: number) {
+  const rng = createRng(seed);
+  ctx.globalCompositeOperation = "destination-out";
+  for (let i = 0; i < 9000; i++) {
+    ctx.globalAlpha = rng.range(0.15, 0.7);
+    const s = rng.range(1, 3.5);
+    ctx.fillRect(rng.next() * w, rng.next() * h, s, s);
+  }
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = "source-over";
+}
+
 /** Intersection square: plain asphalt with zebra crossings on all four sides. */
-export function intersectionTexture(aniso: number) {
+export function intersectionTexture(aniso: number, marksOnly = false) {
   const S = 512;
   const { c, ctx } = canvas(S, S);
-  ctx.fillStyle = "#3a3d42";
-  ctx.fillRect(0, 0, S, S);
-  speckle(ctx, S, S, 12, 9000, ["#2a2c30", "#55585e", "#1f2124", "#6a6d72"], 3);
+  if (!marksOnly) {
+    ctx.fillStyle = "#3a3d42";
+    ctx.fillRect(0, 0, S, S);
+    speckle(ctx, S, S, 12, 9000, ["#2a2c30", "#55585e", "#1f2124", "#6a6d72"], 3);
+  }
   ctx.fillStyle = "#e9e9e6";
   const stripe = S / 26;
   const depth = S * 0.13;
@@ -94,6 +116,7 @@ export function intersectionTexture(aniso: number) {
     ctx.fillRect(4, i * stripe, depth, stripe);
     ctx.fillRect(S - depth - 4, i * stripe, depth, stripe);
   }
+  if (marksOnly) wearPaint(ctx, S, S, 32);
   return toTexture(c, { aniso, repeat: false });
 }
 
